@@ -7,10 +7,10 @@ description: Use when updating Tildr documentation, man pages, docs version meta
 
 ## Documentation Rules
 
-- "Documentation" means both `docs/site/*.md` and `docs/man/*.md`.
+- "Documentation" means both `docs/site/<version>/*.md` and `docs/man/*.md`.
 - Update generated man pages in `docs/man/dist/*.1` with `make man` when
   `docs/man/*.md` changes.
-- Keep `docs/site/*.md` front matter versions synchronized with the workspace
+- Keep `docs/site/<version>/*.md` front matter versions synchronized with the workspace
   version using `make docs-version`.
 - Validate docs version drift with `make docs-version-check`.
 

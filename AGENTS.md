@@ -32,7 +32,7 @@ dotfiles through symlinks stored in a Tildr repository.
 When changing Rust behavior, check whether documentation must be updated.
 Documentation means both:
 
-- `docs/site/*.md`
+- `docs/site/<version>/*.md`
 - `docs/man/*.md`
 
 Generated man pages live in `docs/man/dist/*.1`. Regenerate them with `make man`

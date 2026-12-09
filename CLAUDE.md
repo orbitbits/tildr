@@ -23,7 +23,7 @@ Tildr é um gerenciador declarativo do diretório HOME escrito em Rust.
 
 A documentação é arquivos em Markdown (.md), está em:
 
-- docs/site/*.md
+- docs/site/<version>/*.md
 - docs/man/*.md
 
 Sempre que alterar o código .rs, analisar se é necessário atualizar a documentação.

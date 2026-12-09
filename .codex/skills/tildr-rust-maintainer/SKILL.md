@@ -16,7 +16,7 @@ description: Use when modifying Tildr Rust code, command behavior, profile/commo
      absolute paths under HOME, and cwd-relative paths under HOME.
 4. Reuse existing helpers for target/path resolution before adding new parsing.
 5. Add or update focused tests for the changed behavior.
-6. Check whether `docs/site/*.md` and `docs/man/*.md` need updates.
+6. Check whether `docs/site/<version>/*.md` and `docs/man/*.md` need updates.
 
 ## Rust Style
 
