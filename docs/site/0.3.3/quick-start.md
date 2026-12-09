@@ -137,14 +137,14 @@ Tildr scans `$HOME` for common dotfile patterns (shell configs, editor configs, 
 
 ```sh
 # Add individual files
-tildr add .bashrc
-tildr add .zshrc .gitconfig .tmux.conf
+tildr add ~/.bashrc
+tildr add ~/.zshrc ~/.gitconfig ~/.tmux.conf
 
 # Add a directory (traversed recursively)
 tildr add .config/nvim
 
 # Add multiple files at once
-tildr add .bashrc .zshrc .gitconfig
+tildr add ~/.bashrc ~/.zshrc ~/.gitconfig
 ```
 
 Each `add` command:
@@ -348,13 +348,13 @@ tildr doctor
 tildr apply
 
 # Remove symlinks without deleting files
-tildr unlink .config/nvim
+tildr unlink ~/.config/nvim
 
 # Move files back from repository to $HOME
 tildr restore .bashrc
 
 # Delete managed files permanently
-tildr del .config/nvim --purge
+tildr del ~/.config/nvim --purge
 ```
 
 ---

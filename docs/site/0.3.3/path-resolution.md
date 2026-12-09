@@ -192,8 +192,8 @@ tildr unlink .config
 If a file is already managed by Tildr, running `tildr add` on it again is a no-op:
 
 ```sh
-tildr add .bashrc    # First time — adds the file
-tildr add .bashrc    # Second time — skipped (already managed)
+tildr add ~/.bashrc    # First time — adds the file
+tildr add ~/.bashrc    # Second time — skipped (already managed)
 ```
 
 ---

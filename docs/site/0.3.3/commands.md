@@ -19,9 +19,9 @@ permalink: /tildr/documentation/0.3.3/commands/
 > The `add`, `restore`, and `unlink` commands accept multiple file parameters simultaneously.
 >
 > ```sh
-> tildr add .config/nvim/init.vim .config/nvim/lua/plugins.lua
-> tildr restore .config/nvim/init.vim .config/nvim/lua/plugins.lua
-> tildr unlink .config/nvim/init.vim .config/nvim/lua/plugins.lua
+> tildr add ~/.config/nvim/init.vim ~/.config/nvim/lua/plugins.lua
+> tildr restore ~/.config/nvim/init.vim ~/.config/nvim/lua/plugins.lua
+> tildr unlink ~/.config/nvim/init.vim ~/.config/nvim/lua/plugins.lua
 > ```
 >
 > If a path contains spaces, use single or double quotes:
@@ -123,13 +123,13 @@ Behavior:
 Adds a file or a directory tree from `$HOME` into the repository and replaces each file with a symlink.
 
 ```sh
-tildr add .bashrc
-tildr add .config/nvim
+tildr add ~/.bashrc
+tildr add ~/.config/nvim
 tildr add ~/.config/starship.toml
 tildr add $HOME/.config/starship.toml
-tildr add .config/nvim/init.lua --dry-run
-tildr add .bashrc .config/nvim/init.lua
-tildr add .config/app01.json --nolink
+tildr add ~/.config/nvim/init.lua --dry-run
+tildr add ~/.bashrc ~/.config/nvim/init.lua
+tildr add ~/.config/app01.json --nolink
 ```
 
 Options:
@@ -449,9 +449,9 @@ Behavior:
 Prints the content of a managed file from the repository.
 
 ```sh
-tildr cat .bashrc
-tildr cat .bashrc --profile linux
-tildr cat .config/nvim/init.lua --less
+tildr cat ~/.bashrc
+tildr cat ~/.bashrc --profile linux
+tildr cat ~/.config/nvim/init.lua --less
 tildr cat config
 tildr cat
 ```
@@ -513,9 +513,9 @@ EDITOR=vim tildr edit .bashrc
 Removes symlinks from `$HOME` without touching the repository content.
 
 ```sh
-tildr unlink .bashrc
-tildr unlink .config/nvim
-tildr unlink .bashrc .config/nvim/init.lua
+tildr unlink ~/.bashrc
+tildr unlink ~/.config/nvim
+tildr unlink ~/.bashrc ~/.config/nvim/init.lua
 tildr unlink --all
 ```
 
@@ -545,9 +545,9 @@ Behavior:
 Moves managed files back from the repository into `$HOME` and removes the symlinks.
 
 ```sh
-tildr restore .bashrc
-tildr restore .config/nvim
-tildr restore .bashrc .config/nvim/init.lua
+tildr restore ~/.bashrc
+tildr restore ~/.config/nvim
+tildr restore ~/.bashrc ~/.config/nvim/init.lua
 tildr restore --all
 ```
 
@@ -578,10 +578,10 @@ Behavior:
 Deletes managed files from the repository and unlinks them from `$HOME`.
 
 ```sh
-tildr del .bashrc
-tildr del .config/nvim
+tildr del ~/.bashrc
+tildr del ~/.config/nvim
 tildr del --all
-tildr del .bashrc --purge
+tildr del ~/.bashrc --purge
 ```
 
 Options:
@@ -958,11 +958,11 @@ Manages named groups of managed files for batch operations.
 
 ```sh
 tildr group list
-tildr group create dev --files .bashrc .config/nvim
-tildr group add dev --files .tmux.conf
-tildr group add term --files .term
-tildr group rm dev --files .tmux.conf
-tildr group rm term --files .term
+tildr group create dev --files ~/.bashrc ~/.config/nvim
+tildr group add dev --files ~/.tmux.conf
+tildr group add term --files ~/.term
+tildr group rm dev --files ~/.tmux.conf
+tildr group rm term --files ~/.term
 tildr group rename dev shell
 tildr group delete dev
 tildr group apply dev
@@ -989,7 +989,7 @@ Options:
 Behavior:
 
 * Groups are stored in `.tildr/groups.json` in the repository root
-* Groups store logical `$HOME` paths, such as `.bashrc` or `.config/nvim/init.lua`
+* Groups store logical `$HOME` paths, such as `~/.bashrc` or `~/.config/nvim/init.lua`
 * `--files` accepts `$HOME` paths, `~`, `$HOME`, cwd-relative paths, `common/<path>`, and `profiles/<name>/<path>`
 * `--files` accepts both files and folders; folders are expanded recursively
 * `add` with a folder adds all files inside it (e.g. `--files .term` adds `.term/*.sh`, etc.)
@@ -1127,9 +1127,9 @@ tildr profile migrate --dry-run
 Example dry-run output:
 
 ```text
-  Would migrate: .bashrc -> common/.bashrc
-  Would migrate: .gitconfig -> common/.gitconfig
-  Would migrate: .config -> common/.config
+  Would migrate: ~/.bashrc -> common/.bashrc
+  Would migrate: ~/.gitconfig -> common/.gitconfig
+  Would migrate: ~/.config -> common/.config
   Would migrate: profiles/common/.zshrc -> common/.zshrc
 
 Would migrate: 4 file(s) would be moved to common/ (dry run)

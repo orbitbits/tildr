@@ -191,9 +191,9 @@ tildr init
 tildr suggest
 
 # Add files to manage
-tildr add .bashrc
-tildr add .config/nvim
-tildr add .zshrc .gitconfig .tmux.conf
+tildr add ~/.bashrc
+tildr add ~/.config/nvim
+tildr add ~/.zshrc ~/.gitconfig ~/.tmux.conf
 
 # Check the state of managed files
 tildr status
@@ -247,10 +247,10 @@ tildr doctor
 tildr apply
 
 # Remove symlinks without deleting files
-tildr unlink .config/nvim
+tildr unlink ~/.config/nvim
 
 # Move files back from repository to $HOME
-tildr restore .bashrc
+tildr restore ~/.bashrc
 
 # Delete managed files permanently
 tildr del .config/nvim --purge
@@ -277,7 +277,7 @@ tildr sync
 
 ```sh
 # Create a group of related files
-tildr group create dev --files .bashrc .zshrc .tmux.conf
+tildr group create dev --files ~/.bashrc ~/.zshrc ~/.tmux.conf
 
 # Apply all files in a group
 tildr group rename dev shell
@@ -298,11 +298,11 @@ tildr group list
 tildr profile create work --description "Work laptop"
 
 # Add files to the profile (copies to profiles/work/)
-tildr profile add no-profile --files .bashrc .ssh/config --to work
+tildr profile add no-profile --files ~/.bashrc ~/.ssh/config --to work
 
 # Create another profile
 tildr profile create personal --description "Personal desktop"
-tildr profile add no-profile --files .bashrc .gitconfig --to personal
+tildr profile add no-profile --files ~/.bashrc ~/.gitconfig --to personal
 
 # Activate a profile and relink matching dotfiles immediately
 tildr profile set work

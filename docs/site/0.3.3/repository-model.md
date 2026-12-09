@@ -47,7 +47,7 @@ This model ensures that:
 
 ### How Symlinks Work
 
-When you run `tildr add .config/nvim/init.lua`, Tildr:
+When you run `tildr add ~/.config/nvim/init.lua`, Tildr:
 
 1. **Moves** the file from `$HOME/.config/nvim/init.lua` to `~/.dotfiles/.config/nvim/init.lua`
 2. **Creates** a symbolic link at `$HOME/.config/nvim/init.lua` pointing to the repository file
