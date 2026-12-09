@@ -30,10 +30,37 @@ if [ -z "$VERSION" ]; then
   exit 1
 fi
 
+# Each version keeps its own folder: docs/site/<version>/. Published versions
+# are history and are never touched; only the folder of the Cargo version is.
+DOCS_DIR="docs/site"
+TARGET="$DOCS_DIR/$VERSION"
+
+if [ ! -d "$TARGET" ]; then
+  if [ "$MODE" = "check" ]; then
+    echo "Missing documentation folder: $TARGET" >&2
+    echo "Run: make docs-version" >&2
+    exit 1
+  fi
+
+  LATEST="$(
+    find "$DOCS_DIR" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*.[0-9]*.[0-9]*' -exec basename {} \; \
+      | sort -V \
+      | tail -n 1
+  )"
+
+  if [ -z "$LATEST" ]; then
+    echo "No documentation version found in $DOCS_DIR to copy from." >&2
+    exit 1
+  fi
+
+  cp -R "$DOCS_DIR/$LATEST" "$TARGET"
+  echo "Created $TARGET from $DOCS_DIR/$LATEST"
+fi
+
 changed=0
 failed=0
 
-for file in docs/site/*.md; do
+for file in "$TARGET"/*.md; do
   if ! grep -Eq '^version: ".*"$' "$file"; then
     echo "Missing version front matter: $file" >&2
     failed=1
@@ -77,5 +104,5 @@ if [ "$MODE" = "check" ] && [ "$changed" -ne 0 ]; then
 fi
 
 if [ "$MODE" = "update" ]; then
-  echo "docs/site version synced to $VERSION"
+  echo "$TARGET synced to $VERSION"
 fi
