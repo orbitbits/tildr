@@ -1,0 +1,39 @@
+name: Update Site Documentation
+
+# The documentation in docs/site/<version>/ is published by orbitbits.com, which
+# downloads it at build time. This asks the site to rebuild after it changes.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/site/**'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: site-docs
+  cancel-in-progress: true
+
+jobs:
+  notify-site:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Ask orbitbits/site to rebuild
+        env:
+          ORBITBITS_SITE_TOKEN: ${{ secrets.ORBITBITS_SITE_TOKEN }}
+          SOURCE_REPOSITORY: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$ORBITBITS_SITE_TOKEN" ]; then
+            echo "::warning::ORBITBITS_SITE_TOKEN is not set; the site was not notified."
+            exit 0
+          fi
+          GH_TOKEN="$(printf '%s' "$ORBITBITS_SITE_TOKEN" | tr -d '\r\n')"
+          export GH_TOKEN
+          gh api repos/orbitbits/site/dispatches \
+            -f event_type=docs-updated \
+            -f 'client_payload[source_repository]'="$SOURCE_REPOSITORY" \
+            -f 'client_payload[sha]'="$SOURCE_SHA"
