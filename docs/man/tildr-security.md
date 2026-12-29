@@ -59,7 +59,7 @@ Both commands must succeed. A valid run looks like:
 
 ```
 gpg: Good signature from "OrbitBits Release Signing Key (Official release signing key)"
-tildr-0.1.0-linux-x86_64: OK
+tildr-<version>-linux-x86_64: OK
 ```
 
 # WHAT THIS ENSURES

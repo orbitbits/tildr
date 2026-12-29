@@ -142,7 +142,7 @@ Tildr keeps two documentation tracks in the repository:
 
 ### `docs/site`
 
-This directory contains the long-form Markdown documentation published on orbitbits.com, which downloads it at build time. Each published version has its own folder, `docs/site/<version>/` (for example `docs/site/0.3.3/commands.md`).
+This directory contains the long-form Markdown documentation published on orbitbits.com, which downloads it at build time. Each published version has its own folder, `docs/site/<version>/` with one Markdown file per page.
 
 Each version folder contains these pages:
 

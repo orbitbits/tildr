@@ -13,8 +13,16 @@ If the XDG config directory is unavailable, Tildr falls back to
 \f[CR]$HOME/.config/tildr/config.toml\f[R].
 .PP
 The config file is created by \f[B]tildr init\f[R].
-It can also be updated by \f[B]tildr import\f[R] and when Tildr saves a
-selected GPG key.
+It can also be updated by \f[B]tildr import\f[R], by \f[B]tildr config
+set\f[R], and when Tildr saves a selected GPG key.
+\f[B]tildr config get\f[R] \f[I][key]\f[R], \f[B]tildr config set\f[R]
+\f[I]<key> <value>\f[R] and \f[B]tildr config path\f[R] work before
+\f[B]tildr init\f[R].
+\f[B]set\f[R] rewrites \f[CR]config.toml\f[R], so comments in the file
+are lost.
+An empty value clears \f[CR]git.enable\f[R],
+\f[CR]core.file_manager\f[R], \f[CR]git.sync_remote\f[R],
+\f[CR]git.sync_branch\f[R] and \f[CR]crypto.gpg_key\f[R].
 If the file does not exist at startup, all default values are applied
 silently.
 .SH CONFIGURATION SECTIONS
@@ -103,8 +111,11 @@ This value is updated automatically when you run \f[CR]tildr init\f[R].
 .TP
 \f[B]git.enable\f[R]
 Optional manual override.
-When explicitly set to \f[CR]false\f[R], Tildr skips Git operations even
-if Git is installed and \f[CR]git.available = true\f[R].
+When explicitly set to \f[CR]false\f[R], Tildr skips auto\-commit,
+\f[CR]tildr init\f[R] does not run \f[CR]git init\f[R], and
+\f[CR]tildr sync\f[R] stops with an error, even if Git is installed and
+\f[CR]git.available = true\f[R].
+\f[CR]tildr git\f[R] still runs Git commands in the repository.
 Default: unset
 .RS
 .PP
@@ -234,7 +245,7 @@ Example:
 .EX
 \f[B][crypto]\f[R]
 mode = \[dq]asymmetric\[dq]
-gpg_key = \[dq]william\[at]email.com\[dq]
+gpg_key = \[dq]user\[at]example.com\[dq]
 .EE
 .RE
 .SH FULL EXAMPLE
@@ -254,7 +265,7 @@ sync_branch = \[dq]main\[dq]
 
 \f[B][crypto]\f[R]
 mode = \[dq]symmetric\[dq]
-\f[I]# gpg_key = \[dq]william\[at]email.com\[dq]   # only used when mode = \[dq]asymmetric\[dq]\f[R]
+\f[I]# gpg_key = \[dq]user\[at]example.com\[dq]   # only used when mode = \[dq]asymmetric\[dq]\f[R]
 .EE
 .SH PATH RESOLUTION RULES
 Most path arguments to Tildr commands are interpreted relative to
@@ -348,10 +359,15 @@ Falls back to \f[CR]less \-RFX\f[R].
 \f[B]\[ti]/.config/tildr/config.toml\f[R]
 User configuration file.
 .TP
+\f[B]\[ti]/.config/tildr/approved\-hooks.json\f[R]
+Hooks approved on this machine, with their exact commands.
+It is kept outside the repository, so a commit cannot approve its own
+hooks.
+.TP
 \f[B]\[ti]/.dotfiles/.tildr/\f[R]
 Internal Tildr directory containing encrypted\-items, encrypted.gpg,
-groups.json, profiles.json, and local.json (this machine\[cq]s active
-profile, not committed).
+groups.json, hooks.json, profiles.json, and local.json (this
+machine\[cq]s profile choice and links, not committed).
 .TP
 \f[B]\[ti]/.dotfiles/.tildrignore\f[R]
 User\-defined ignore patterns.

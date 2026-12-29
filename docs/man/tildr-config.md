@@ -20,7 +20,7 @@ Tildr stores its user configuration in TOML format at `~/.config/tildr/config.to
 
 If the XDG config directory is unavailable, Tildr falls back to `$HOME/.config/tildr/config.toml`.
 
-The config file is created by **tildr init**. It can also be updated by **tildr import** and when Tildr saves a selected GPG key.
+The config file is created by **tildr init**. It can also be updated by **tildr import**, by **tildr config set**, and when Tildr saves a selected GPG key. **tildr config get** *[key]*, **tildr config set** *\<key\> \<value\>* and **tildr config path** work before **tildr init**. **set** rewrites `config.toml`, so comments in the file are lost. An empty value clears `git.enable`, `core.file_manager`, `git.sync_remote`, `git.sync_branch` and `crypto.gpg_key`.
 If the file does not exist at startup, all default values are applied silently.
 
 # CONFIGURATION SECTIONS
@@ -90,8 +90,7 @@ The `[git]` section controls Git integration.
     This value is updated automatically when you run `tildr init`.
 
 **git.enable**
-:   Optional manual override. When explicitly set to `false`, Tildr skips Git operations even if
-    Git is installed and `git.available = true`.
+:   Optional manual override. When explicitly set to `false`, Tildr skips auto-commit, `tildr init` does not run `git init`, and `tildr sync` stops with an error, even if Git is installed and `git.available = true`. `tildr git` still runs Git commands in the repository.
     Default: unset
 
     Example:
@@ -186,7 +185,7 @@ The `[crypto]` section controls GPG encryption for sensitive files.
     ```toml
     [crypto]
     mode = "asymmetric"
-    gpg_key = "william@email.com"
+    gpg_key = "user@example.com"
     ```
 
 # FULL EXAMPLE
@@ -206,7 +205,7 @@ sync_branch = "main"
 
 [crypto]
 mode = "symmetric"
-# gpg_key = "william@email.com"   # only used when mode = "asymmetric"
+# gpg_key = "user@example.com"   # only used when mode = "asymmetric"
 ```
 
 # PATH RESOLUTION RULES
@@ -278,8 +277,11 @@ exclude them explicitly.
 **~/.config/tildr/config.toml**
 :   User configuration file.
 
+**~/.config/tildr/approved-hooks.json**
+:   Hooks approved on this machine, with their exact commands. It is kept outside the repository, so a commit cannot approve its own hooks.
+
 **~/.dotfiles/.tildr/**
-:   Internal Tildr directory containing encrypted-items, encrypted.gpg, groups.json, profiles.json, and local.json (this machine's active profile, not committed).
+:   Internal Tildr directory containing encrypted-items, encrypted.gpg, groups.json, hooks.json, profiles.json, and local.json (this machine's profile choice and links, not committed).
 
 **~/.dotfiles/.tildrignore**
 :   User-defined ignore patterns.

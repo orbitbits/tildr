@@ -7,99 +7,21 @@ declaratively
 .SH SYNOPSIS
 \f[B]tildr\f[R] \f[I]<command>\f[R] [\f[I]options\f[R]]
 [\f[I]target\f[R]]
-.SH INTRODUCTION
-\f[B]Tildr\f[R] is a fast and minimalist CLI that lets you define the
-desired state of your HOME directory and automatically enforce it.
+.SH DESCRIPTION
+\f[B]Tildr\f[R] is a command\-line tool that keeps the managed files of
+your HOME directory in a Git repository and links them back into HOME
+with symlinks.
+Each managed file has one real copy, in the repository, and one symlink
+in HOME.
+The repository is the source of truth; \f[CR]apply\f[R] creates and
+repairs the links.
+Shared files (no profile) are stored in \f[CR]common/\f[R], and each
+profile variant is stored in \f[CR]profiles/<name>/\f[R].
 .PP
-Instead of manually copying dotfiles, syncing folders, or rebuilding
-your environment from memory, you describe how your \f[CR]$HOME\f[R]
-should look \[em] and \f[B]Tildr\f[R] makes your system converge to that
-state.
-.PP
-More powerful than \f[I]stow\f[R].
-Simpler than \f[I]chezmoi\f[R].
-.SH WHY TILDR?
-Traditional dotfile tools focus on files.
-\f[B]Tildr\f[R] focuses on \f[B]state\f[R].
-.PP
-It treats your HOME directory as a reproducible environment \[em] not
-just a collection of configs.
-.PP
-With \f[B]Tildr\f[R], you can:
-.IP \[bu] 2
-Define the structure and contents of your \f[CR]$HOME\f[R]
-.IP \[bu] 2
-Keep files and directories consistently in sync
-.IP \[bu] 2
-Recreate your environment reliably at any time
-.IP \[bu] 2
-Eliminate configuration drift
-.IP \[bu] 2
-Manage more than dotfiles \[em] manage your \f[B]entire home state\f[R]
-.SH PHILOSOPHY
-Your \f[CR]$HOME\f[R] should be:
-.TP
-\f[B]Declarative\f[R]
-Defined by intent, not manual steps.
-.TP
-\f[B]Reproducible\f[R]
-Rebuildable at any time.
-.TP
-\f[B]Consistent\f[R]
-Always matching your desired state.
-.TP
-\f[B]Simple\f[R]
-Without unnecessary complexity.
-.TP
-\f[B]Portable\f[R]
-Move between machines effortlessly.
-.PP
-\f[B]Tildr\f[R] turns your HOME directory into a predictable and
-controlled environment.
-.SH OVERVIEW
-\f[B]Tildr\f[R] is a Rust CLI for managing files in your home directory
-on Linux and macOS through a repository\-backed model.
-.PP
-Instead of keeping the original file in place, \f[B]Tildr\f[R] moves the
-managed file into a repository and creates a symlink back into
-\f[CR]$HOME\f[R].
-From that point on:
-.IP \[bu] 2
-The repository becomes the source of truth
-.IP \[bu] 2
-\f[CR]$HOME\f[R] contains symlinks that represent the applied state
-.IP \[bu] 2
-\f[CR]apply\f[R] re\-creates or repairs those symlinks
-.IP \[bu] 2
-\f[CR]restore\f[R] moves files back from the repository into
-\f[CR]$HOME\f[R]
-.IP \[bu] 2
-\f[CR]unlink\f[R] removes only symlinks that point into the repository,
-without deleting repository content
-.IP \[bu] 2
-\f[CR]del\f[R] removes managed content from the repository and unlinks
-it from \f[CR]$HOME\f[R]
-.IP \[bu] 2
-\f[CR]open\f[R] opens the repository in the configured or system file
-manager
-.IP \[bu] 2
-\f[CR]stats\f[R] shows statistics about managed files
-.IP \[bu] 2
-\f[CR]backup\f[R] creates a compressed tarball backup of the repository
-.IP \[bu] 2
-\f[CR]suggest\f[R] scans \f[CR]$HOME\f[R] for common dotfile patterns
-that could be managed
-.IP \[bu] 2
-\f[CR]group\f[R] manages named groups of managed files for batch
-operations
-.IP \[bu] 2
-\f[CR]profile\f[R] manages machine\-specific dotfile variants for work,
-personal, laptop, etc.
-.PP
-\f[B]Tildr\f[R] manages files, not directories as first\-class objects.
-Directory operations are recursive and act on the effective
-active\-profile variants under the selected path; \f[CR]\-\-profile\f[R]
-targets another variant explicitly.
+Tildr manages files, not directories, as first\-class objects.
+Directory operations are recursive and act on the files that are
+effective for the active profile under the selected path;
+\f[CR]\-\-profile\f[R] targets another variant explicitly.
 .SH REPOSITORY MODEL
 For every managed file:
 .IP "1." 3
@@ -110,11 +32,12 @@ A symlink is created at the original location in \f[CR]$HOME\f[R]
 .IP "3." 3
 Future reads and edits should happen against the repository\-backed file
 .PP
+Files without a profile are stored under \f[CR]common/\f[R].
 Example:
 .IP
 .EX
-$HOME/.config/nvim/init.lua           \-> symlink
-$HOME/.dotfiles/.config/nvim/init.lua \-> real file
+$HOME/.config/nvim/init.lua                   \-> symlink
+$HOME/.dotfiles/common/.config/nvim/init.lua  \-> real file
 .EE
 .SS Default Paths
 .TP
@@ -143,6 +66,10 @@ This means Tildr is not intended for copying files to a repository
 stored on another disk or external mount.
 Keep the repository in \f[CR]$HOME\f[R].
 .SH COMMANDS
+The commands are grouped by task, in the same order as
+\f[B]tildr\-commands(1)\f[R].
+Each entry gives the usage and a short description.
+.SS Setup
 .TP
 \f[B]tildr init\f[R] \f[I][options]\f[R]
 Initialize the Tildr repository and config file.
@@ -150,41 +77,31 @@ Initialize the Tildr repository and config file.
 \f[B]tildr import\f[R] \f[I]<url>\f[R] \f[I][options]\f[R]
 Clone a remote dotfiles repository and apply it.
 .TP
+\f[B]tildr config\f[R] \f[I]<get|set|path>\f[R]
+Read or change the settings in \f[CR]config.toml\f[R].
+.TP
+\f[B]tildr completions\f[R] \f[I]<shell>\f[R]
+Generate shell completion scripts for bash, zsh, fish, powershell, or
+elvish.
+.TP
+\f[B]tildr info\f[R] \f[I]<mode>\f[R]
+Display project metadata (credits or license).
+.SS Manage Files
+.TP
 \f[B]tildr add\f[R] \f[I]<path\&...>\f[R] \f[I][options]\f[R]
 Add files or directories to the repository and replace them with
 symlinks.
+Secrets are detected first; \f[CR]\-\-secret\f[R] encrypts them.
 .TP
-\f[B]tildr apply\f[R] \f[I][options]\f[R]
-Create or repair symlinks from repository to \f[CR]$HOME\f[R].
-.TP
-\f[B]tildr clean\f[R] \f[I][options]\f[R]
-Remove empty directories left inside profile storage.
-.TP
-\f[B]tildr status\f[R] \f[I][options]\f[R]
-Show link problems by default; use \f[B]\[en]all\f[R] for the full
-status table.
-.TP
-\f[B]tildr list\f[R] \f[I][options]\f[R]
-List managed files in the repository.
-.TP
-\f[B]tildr repo\f[R]
-Repository command group.
-Currently supports \f[CR]tildr repo path\f[R].
-.TP
-\f[B]tildr git\f[R] \f[I]<mode>\f[R]
-Run Git\-aware operations scoped to the Tildr repository.
-.TP
-\f[B]tildr cat\f[R] \f[I][<target>]\f[R] \f[I][options]\f[R]
-Print the content of a managed file.
-.TP
-\f[B]tildr edit\f[R] \f[I][<target>]\f[R]
-Open a managed file in the configured editor.
-.TP
-\f[B]tildr unlink\f[R] \f[I][<target\&...>]\f[R] \f[I][options]\f[R]
-Remove symlinks from \f[CR]$HOME\f[R] without touching the repository.
+\f[B]tildr adopt\f[R] \f[I]<targets\&...> | \[en]all\f[R] \f[I][options]\f[R]
+Move the \f[CR]$HOME\f[R] version of a managed file into the repository
+and link it again.
 .TP
 \f[B]tildr restore\f[R] \f[I][<target\&...>]\f[R] \f[I][options]\f[R]
 Move managed files back from the repository into \f[CR]$HOME\f[R].
+.TP
+\f[B]tildr unlink\f[R] \f[I][<target\&...>]\f[R] \f[I][options]\f[R]
+Remove symlinks from \f[CR]$HOME\f[R] without touching the repository.
 .TP
 \f[B]tildr del\f[R] \f[I][<target>]\f[R] \f[I][options]\f[R]
 Delete managed files from the repository and unlink from
@@ -193,44 +110,107 @@ Delete managed files from the repository and unlink from
 \f[B]tildr mv\f[R] \f[I][<source>]\f[R] \f[I][<dest>]\f[R] \f[I][options]\f[R]
 Rename or move a managed file inside the repository.
 .TP
-\f[B]tildr exclude\f[R] \f[I]<mode>\f[R]
-Manage \f[CR].tildrignore\f[R] patterns (add, rm, list).
+\f[B]tildr edit\f[R] \f[I][<target>]\f[R]
+Open a managed file in the configured editor.
+.TP
+\f[B]tildr cat\f[R] \f[I][<target>]\f[R] \f[I][options]\f[R]
+Print the content of a managed file.
+.TP
+\f[B]tildr suggest\f[R] \f[I][\[en]add]\f[R]
+Scan \f[CR]$HOME\f[R] for common dotfile patterns that could be managed.
+\f[CR]\-\-add\f[R] chooses suggestions from a list (space selects, enter
+confirms) and adds them; it needs a terminal.
 .TP
 \f[B]tildr open\f[R]
-Open the repository in the configured or system file manager.
+Open the repository in the configured file manager, or the system
+default.
+.SS Inspect
 .TP
-\f[B]tildr stats\f[R]
+\f[B]tildr status\f[R] \f[I][options]\f[R]
+Show link problems by default; use \f[B]\[en]all\f[R] for the full
+status table.
+Exits non\-zero when it finds a problem, except with \f[B]\[en]all\f[R]
+or \f[B]\[en]counter\f[R].
+.TP
+\f[B]tildr list\f[R] \f[I][options]\f[R]
+List managed files as HOME paths; \f[B]\[en]json\f[R] prints them as
+JSON.
+.TP
+\f[B]tildr diff\f[R] \f[I][<target>]\f[R] \f[I][options]\f[R]
+Show a unified diff between the repository and \f[CR]$HOME\f[R], or
+between two profiles.
+.TP
+\f[B]tildr why\f[R] \f[I]<target>\f[R] \f[I][\[en]json]\f[R]
+Explain the active profile and the storage place used for a file.
+.TP
+\f[B]tildr log\f[R] \f[I][<target>]\f[R] \f[I][options]\f[R]
+Show the Git history of the repository or of one file.
+.TP
+\f[B]tildr stats\f[R] \f[I][\[en]json]\f[R]
 Show statistics about managed files.
 .TP
-\f[B]tildr backup\f[R] \f[I][options]\f[R]
-Create a compressed tarball backup of the repository.
+\f[B]tildr doctor\f[R] \f[I][\[en]fix] [\[en]json]\f[R]
+Run a health check against the Tildr environment.
+\f[B]\[en]fix\f[R] repairs missing, outdated and orphaned links first;
+it never replaces user files.
 .TP
-\f[B]tildr suggest\f[R]
-Scan \f[CR]$HOME\f[R] for common dotfile patterns that could be managed.
+\f[B]tildr source\-path\f[R] \f[I]<target>\f[R]
+Print the repository path that is used for a managed file.
 .TP
-\f[B]tildr snapshot\f[R] \f[I][options]\f[R]
-Generate a reproducible bootstrap script from the current setup.
+\f[B]tildr repo path\f[R]
+Print the path of the repository.
+.SS Apply and Repair
+.TP
+\f[B]tildr apply\f[R] \f[I][options]\f[R]
+Create or repair symlinks from repository to \f[CR]$HOME\f[R].
+.TP
+\f[B]tildr prune\f[R] \f[I][options]\f[R]
+Remove links in \f[CR]$HOME\f[R] that point into the repository whose
+file is gone.
+.TP
+\f[B]tildr clean\f[R] \f[I][options]\f[R]
+Remove empty directories left inside profile storage.
+.TP
+\f[B]tildr undo\f[R] \f[I][options]\f[R]
+Undo the last committed Tildr operation with \f[CR]git revert\f[R], then
+relink \f[CR]$HOME\f[R].
+.SS Organize
+.TP
+\f[B]tildr profile\f[R] \f[I]<mode>\f[R]
+Manage profile variants, the active profile and the match rules that
+choose it.
 .TP
 \f[B]tildr group\f[R] \f[I]<mode>\f[R]
 Manage named groups of managed files for batch operations.
 .TP
+\f[B]tildr exclude\f[R] \f[I]<mode>\f[R]
+Manage \f[CR].tildrignore\f[R] patterns (add, rm, list).
+.TP
+\f[B]tildr hook\f[R] \f[I]<add|list|rm|approve>\f[R]
+Manage the commands that run after \f[CR]apply\f[R] or \f[CR]sync\f[R].
+.SS Secrets
+.TP
 \f[B]tildr secret\f[R] \f[I]<mode>\f[R]
-Manage encryption of sensitive files using GPG.
+Manage encryption of sensitive files using GPG; \f[CR]secret status\f[R]
+shows the state of each registered file.
+.SS Synchronize and Back Up
 .TP
 \f[B]tildr sync\f[R] \f[I][options]\f[R]
 Synchronize the repository with its Git remote in both directions.
 .TP
-\f[B]tildr doctor\f[R]
-Run a health check against the Tildr environment.
+\f[B]tildr git\f[R] \f[I]<command>\f[R]
+Run any Git command inside the Tildr repository.
+Use \f[CR]\-\-\f[R] before arguments that Tildr could read as options,
+for example \f[CR]tildr git \-\- remote \-v\f[R].
 .TP
-\f[B]tildr completions\f[R] \f[I]<shell>\f[R]
-Generate shell completion scripts for bash, zsh, fish, powershell, or
-elvish.
+\f[B]tildr backup\f[R] \f[I][\[en]output <FILE>]\f[R]
+Create a compressed tarball backup of the repository.
+\f[B]backup list\f[R] lists the backups in \f[CR]$HOME\f[R]; \f[B]backup
+restore\f[R] replaces the repository with a backup and relinks
+\f[CR]$HOME\f[R].
 .TP
-\f[B]tildr info\f[R] \f[I]<mode>\f[R]
-Display project metadata (credits or license).
-.PP
-See \f[B]tildr\-commands(1)\f[R] for full documentation of each command.
+\f[B]tildr snapshot\f[R] \f[I][options]\f[R]
+Generate a reproducible bootstrap script from the current setup.
 .SH INTERACTIVE BEHAVIOR
 When a target is omitted, the following commands open an interactive
 file picker:
@@ -259,9 +239,8 @@ Initial setup:
 .IP
 .EX
 tildr init
-tildr suggest
+tildr suggest \-\-add
 tildr add .bashrc
-tildr add .config/nvim
 tildr status
 tildr doctor
 tildr backup
@@ -271,65 +250,34 @@ Daily operations:
 .IP
 .EX
 tildr apply
-tildr apply \-\-check
 tildr status
-tildr stats
-tildr git status
+tildr diff .bashrc
 tildr sync
 .EE
 .PP
-For repositories without a local Git upstream, configure the sync remote
-and branch in \f[CR]\[ti]/.config/tildr/config.toml\f[R]:
+Recovery:
 .IP
 .EX
-\f[B][git]\f[R]
-auto_commit = true
-sync_remote = \[dq]origin\[dq]
-sync_branch = \[dq]main\[dq]
-.EE
-.PP
-Recovery and maintenance:
-.IP
-.EX
-tildr status
-tildr doctor
-tildr apply
-tildr unlink .config/nvim
+tildr adopt .bashrc      \f[I]# the HOME version becomes the repository version\f[R]
+tildr undo               \f[I]# reverts the last committed operation, keeps history\f[R]
 tildr restore .bashrc
 .EE
 .PP
-Secret file management:
-.IP
-.EX
-tildr secret add \[ti]/.ssh/id_rsa
-tildr secret list
-tildr secret encrypt
-tildr sync
-.EE
-.PP
-Batch operations with groups:
-.IP
-.EX
-tildr group create dev \-\-files .bashrc .zshrc .tmux.conf
-tildr group add term \-\-files .term
-tildr group rename dev shell
-
-tildr group apply shell
-tildr group unlink shell
-.EE
-.PP
-Machine\-specific profiles:
+Profiles and match rules:
 .IP
 .EX
 tildr profile create work \-\-description \[dq]Work laptop\[dq]
-tildr profile add no\-profile \-\-files .bashrc .ssh/config \-\-to work
-tildr profile set work
-
-tildr profile rename personal desktop \-\-description \[dq]Desktop dotfiles\[dq]
-
-tildr profile set desktop
-
-tildr profile unset
+tildr profile match work \-\-host \[aq]work\-*\[aq]
+tildr profile set \-\-auto
+tildr profile current
+.EE
+.PP
+Secrets:
+.IP
+.EX
+tildr add \[ti]/.netrc \-\-secret
+tildr secret status
+tildr sync
 .EE
 .PP
 Bootstrap on a new machine:
@@ -360,7 +308,8 @@ Tildr is designed for home\-directory management on Linux and macOS
 .IP \[bu] 2
 The repository must stay inside \f[CR]$HOME\f[R]
 .IP \[bu] 2
-Relative paths for managed targets are interpreted from \f[CR]$HOME\f[R]
+Relative paths follow the PATH INPUT rule of
+\f[B]tildr\-commands(1)\f[R]
 .IP \[bu] 2
 Directory operations are recursive over effective active\-profile
 variants under that path
@@ -388,8 +337,9 @@ commands
 \f[CR]tildr sync\f[R] uses the Git upstream when available, otherwise it
 falls back to \f[CR]git.sync_remote\f[R] and \f[CR]git.sync_branch\f[R]
 .IP \[bu] 2
-\f[CR]git.enable = false\f[R] disables Tildr\-managed Git operations
-even if Git is installed
+\f[CR]git.enable = false\f[R] skips auto\-commit and
+\f[CR]git init\f[R], and stops \f[CR]tildr sync\f[R];
+\f[CR]tildr git\f[R] still runs Git commands in the repository
 .IP \[bu] 2
 \f[CR]tildr secret\f[R] requires \f[CR]gpg\f[R] to be installed and
 available in \f[CR]PATH\f[R]
@@ -406,9 +356,9 @@ after interactive key selection on first use
 \f[CR]core.color = false\f[R] disables all colored output;
 \f[CR]NO_COLOR\f[R] environment variable is also respected
 .IP \[bu] 2
-The \f[CR]\-\-less\f[R] flag is available on \f[CR]tildr status\f[R],
-\f[CR]tildr list\f[R], and \f[CR]tildr cat\f[R] for interactive pager
-output
+The \f[CR]\-\-less\f[R] flag is available on \f[CR]status\f[R],
+\f[CR]list\f[R], \f[CR]cat\f[R], \f[CR]diff\f[R], \f[CR]log\f[R] and
+\f[CR]profile list\f[R] for interactive pager output
 .IP \[bu] 2
 \f[CR].tildrignore\f[R] patterns prevent files from being discovered by
 \f[CR]list\f[R], \f[CR]status\f[R], and \f[CR]apply\f[R]
@@ -424,21 +374,31 @@ Editor used by \f[CR]tildr edit\f[R] if \f[CR]$VISUAL\f[R] is not set.
 Falls back to \f[CR]nano\f[R].
 .TP
 \f[B]PAGER\f[R]
-Pager used by \f[CR]tildr cat \-\-less\f[R] and
-\f[CR]tildr status \-\-less\f[R].
+Pager used by every command that accepts \f[CR]\-\-less\f[R].
 Falls back to \f[CR]less \-RFX\f[R].
 .TP
 \f[B]NO_COLOR\f[R]
 When set, disables all colored output regardless of
 \f[CR]core.color\f[R] config.
 .TP
-\f[B]GPG_AGENT_INFO\f[R]
-Used by GPG for passphrase caching in asymmetric mode.
+\f[B]TILDR_HOOK\f[R]
+Set by Tildr for the hooks it runs.
+It holds the event (\f[CR]apply\f[R] or \f[CR]sync\f[R]).
+While it is set, Tildr does not start further hooks, so a hook that
+calls Tildr does not trigger a loop.
+.TP
+\f[B]TILDR_REPO\f[R]
+Set by Tildr for the hooks it runs.
+It holds the repository path.
 .SH FILES
 .TP
 \f[B]\[ti]/.config/tildr/config.toml\f[R]
 User configuration file.
 Created by \f[CR]tildr init\f[R].
+.TP
+\f[B]\[ti]/.config/tildr/approved\-hooks.json\f[R]
+Hooks approved on this machine, with their exact commands.
+Kept outside the repository.
 .TP
 \f[B]\[ti]/.dotfiles/\f[R]
 Default repository location.
@@ -446,21 +406,33 @@ Created by \f[CR]tildr init\f[R].
 .TP
 \f[B]\[ti]/.dotfiles/.tildr/\f[R]
 Internal Tildr directory containing encrypted\-items, encrypted.gpg,
-groups.json, profiles.json, and local.json (this machine\[cq]s active
-profile, not committed).
+groups.json, hooks.json, profiles.json, and local.json (this
+machine\[cq]s profile choice and links, not committed).
 .TP
 \f[B]\[ti]/.dotfiles/.tildrignore\f[R]
-User\-defined ignore patterns for repository scanning.
+User\-defined ignore patterns used by Tildr.
+Git does not read it.
 .SH EXIT STATUS
 .TP
 \f[B]0\f[R]
 Success.
 .TP
 \f[B]1\f[R]
-General error (missing repository, invalid config, file not found).
+Error (missing repository, invalid config, file not found, failed
+operation).
 .TP
 \f[B]2\f[R]
 Usage error (invalid arguments, unknown command).
+.TP
+\f[B]Non\-zero on findings\f[R]
+\f[CR]tildr status\f[R] (not with \f[CR]\-\-all\f[R] or
+\f[CR]\-\-counter\f[R]), \f[CR]tildr apply \-\-check\f[R],
+\f[CR]tildr doctor\f[R] and \f[CR]tildr secret status\f[R] exit
+non\-zero when they find a problem.
+\f[CR]tildr diff\f[R] exits with 0 even when files differ.
+.TP
+\f[B]tildr git\f[R]
+Returns the exit code of Git.
 .SH SEE ALSO
 \f[B]tildr\-commands(1)\f[R], \f[B]tildr\-config(1)\f[R],
 \f[B]tildr\-security(1)\f[R], \f[B]tildr\-plugins(1)\f[R]

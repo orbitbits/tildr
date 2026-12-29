@@ -17,7 +17,7 @@ allowing you to manage files directly from the context menu without using the te
 
 # DESCRIPTION
 
-Both plugins expose the same three operations via a **Tildr** submenu in the context menu:
+Both plugins expose the same three operations via a **Tildr** submenu in the context menu. Nautilus labels them **Add File**, **Unlink File** and **Restore File**; Dolphin labels them **Add**, **Unlink** and **Restore**.
 
 **Add**
 :   Add the selected file(s) to the Tildr repository and replace them with symlinks.
@@ -81,9 +81,10 @@ No additional dependencies are required beyond Dolphin itself.
 mkdir -p ~/.local/share/kio/servicemenus
 curl -fsSL https://raw.githubusercontent.com/orbitbits/tildr/main/tools/plugins/dolphin/tildr.desktop \
   -o ~/.local/share/kio/servicemenus/tildr.desktop
+chmod +x ~/.local/share/kio/servicemenus/tildr.desktop
 ```
 
-No restart is required. Dolphin picks up new service menus automatically.
+KDE requires the executable bit on service menus in your home directory. Close Dolphin and open it again to see the menu.
 
 ## Plugin Location
 
@@ -103,6 +104,8 @@ the plugin can be installed manually at any time using the commands above.
 
 # UNINSTALLATION
 
+Plugins installed by the DEB, RPM and Arch packages are removed with the package manager. The `rm` commands below apply only to manual installs.
+
 ## Nautilus
 
 ```sh
@@ -116,7 +119,7 @@ nautilus -q
 rm ~/.local/share/kio/servicemenus/tildr.desktop
 ```
 
-No restart is required. Dolphin picks up changes automatically.
+Close Dolphin and open it again to apply the change.
 
 # TROUBLESHOOTING
 
@@ -125,7 +128,7 @@ No restart is required. Dolphin picks up changes automatically.
 - Ensure the plugin file exists in the correct location
 - Check that the file has read permissions
 - For Nautilus: restart with `nautilus -q` and reopen
-- For Dolphin: restart Dolphin or run `kbuildsycoca5`
+- For Dolphin: close Dolphin and open it again
 
 ## "Command not found" when clicking a menu action
 

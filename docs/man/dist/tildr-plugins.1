@@ -9,7 +9,10 @@ through plugins, allowing you to manage files directly from the context
 menu without using the terminal.
 .SH DESCRIPTION
 Both plugins expose the same three operations via a \f[B]Tildr\f[R]
-submenu in the context menu:
+submenu in the context menu.
+Nautilus labels them \f[B]Add File\f[R], \f[B]Unlink File\f[R] and
+\f[B]Restore File\f[R]; Dolphin labels them \f[B]Add\f[R],
+\f[B]Unlink\f[R] and \f[B]Restore\f[R].
 .TP
 \f[B]Add\f[R]
 Add the selected file(s) to the Tildr repository and replace them with
@@ -76,10 +79,11 @@ Available for files and symlinks
 mkdir \-p \[ti]/.local/share/kio/servicemenus
 curl \-fsSL https://raw.githubusercontent.com/orbitbits/tildr/main/tools/plugins/dolphin/tildr.desktop \[rs]
   \-o \[ti]/.local/share/kio/servicemenus/tildr.desktop
+chmod +x \[ti]/.local/share/kio/servicemenus/tildr.desktop
 .EE
 .PP
-No restart is required.
-Dolphin picks up new service menus automatically.
+KDE requires the executable bit on service menus in your home directory.
+Close Dolphin and open it again to see the menu.
 .SS Plugin Location
 \f[CR]\[ti]/.local/share/kio/servicemenus/tildr.desktop\f[R]
 .SH AUTOMATIC INSTALLATION
@@ -94,6 +98,9 @@ If the file manager is not installed at the time of Tildr installation,
 the plugin can be installed manually at any time using the commands
 above.
 .SH UNINSTALLATION
+Plugins installed by the DEB, RPM and Arch packages are removed with the
+package manager.
+The \f[CR]rm\f[R] commands below apply only to manual installs.
 .SS Nautilus
 .IP
 .EX
@@ -106,8 +113,7 @@ nautilus \-q
 rm \[ti]/.local/share/kio/servicemenus/tildr.desktop
 .EE
 .PP
-No restart is required.
-Dolphin picks up changes automatically.
+Close Dolphin and open it again to apply the change.
 .SH TROUBLESHOOTING
 .SS Submenu does not appear
 .IP \[bu] 2
@@ -117,7 +123,7 @@ Check that the file has read permissions
 .IP \[bu] 2
 For Nautilus: restart with \f[CR]nautilus \-q\f[R] and reopen
 .IP \[bu] 2
-For Dolphin: restart Dolphin or run \f[CR]kbuildsycoca5\f[R]
+For Dolphin: close Dolphin and open it again
 .SS \[lq]Command not found\[rq] when clicking a menu action
 .IP \[bu] 2
 Ensure \f[CR]tildr\f[R] is installed and available in \f[CR]PATH\f[R]
