@@ -4,6 +4,58 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Conventional Commits.
 
+## [0.3.4] - 2026-12-29
+
+### Bug Fixes
+
+- ci: fix(ci): track man pages and match the CI pandoc version ([5536f35](https://github.com/orbitbits/tildr/commit/5536f3525d0fd2439e2ad7d03bc0965a43a78a55))
+  The dist/ ignore rule also covered docs/man/dist, so the release job could
+  not add the generated man pages. Generate them with pandoc 3.6.1, the
+  version that CI compares against.
+
+- fix: prevent data loss and release 0.3.4 ([1b0d763](https://github.com/orbitbits/tildr/commit/1b0d7635f1671a076c899c4eddc23f7bf81237e0))
+  - keep HOME files and symlinks that Tildr does not manage in restore,
+  unlink, del, group unlink and add, and validate before moving files
+  - move files replaced by --force to the trash
+  - store file content in the secret bundle, without plaintext archives, and
+  never rebuild it when a registered file is missing
+  - ask before decrypt replaces local versions that differ
+  - stop sync and auto-commit during an unfinished merge or rebase, and
+  support empty remotes
+  - keep the active profile and the created links in .tildr/local.json
+  - detect and remove orphaned links
+  - return failure from doctor, git status and status --json on problems
+  - use -n for --dry-run everywhere and keep -d as a hidden alias
+  - write state files atomically and move files across filesystems
+
+- core: fix(core): handle missing git metadata during packaging ([6a2bd45](https://github.com/orbitbits/tildr/commit/6a2bd45052130b4d3f6dd6962030ba79c27f91da))
+  Avoid slicing the fallback commit string when the package is verified outside a Git checkout, such as during cargo publish --dry-run.
+  Return safe unknown metadata when the crate is built outside the workspace root so crates.io package verification does not depend on repository-only files.
+
+### Features
+
+- packaging: feat(packaging): build an Arch Linux package ([a15d864](https://github.com/orbitbits/tildr/commit/a15d86493a40f350a953f7b29d2ae1eec1637691))
+  The package carries the release binary, like the DEB and the RPM, and is
+  published in the pacman repository of packages.orbitbits.com. It conflicts with
+  tildr-bin, the AUR package.
+
+- packaging: feat(packaging): build the deb, rpm and AUR packages in this repository ([bec8376](https://github.com/orbitbits/tildr/commit/bec8376a5e136c3998327e8bb9dfe163ab492cbf))
+  Replaces the tildr-deb, tildr-rpm and tildr-aur repositories. The release builds
+  both Linux packages, asks orbitbits/packaging to publish them and then notifies
+  the website. The AUR package is published by hand with make aur-publish.
+  The Linux binaries are built on Ubuntu 22.04 to support older distributions.
+
+- feat: bump version to 0.3.3 ([8737420](https://github.com/orbitbits/tildr/commit/8737420b737727842710f379ae74127b53a98fc6))
+
+- status: feat(status): show only link problems by default ([90466d0](https://github.com/orbitbits/tildr/commit/90466d0efd2edd4832edd7ea67b3dc540e6bcaea))
+  Add the --all flag to preserve the previous full status table while making the default output behave like a health check.
+  Group missing links, broken symlinks, and regular-file conflicts in the human output, print a concise clean-state summary, and return a non-zero status when the default check finds problems.
+  Keep JSON and counter modes exhaustive and exit-code neutral, and add tests for grouped output, clean output, --all output, and the default error path.
+
+### Refactoring
+
+- docs: refactor(docs): fixing Markdown linter messages ([a94afb3](https://github.com/orbitbits/tildr/commit/a94afb385340600e1b245d5b89205cda48673e0e))
+
 ## [0.3.1] - 2026-07-22
 
 ### Bug Fixes
