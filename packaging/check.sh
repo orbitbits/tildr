@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks the packages of the current version in dist/.
-# Usage: packaging/check.sh <lint|test> <deb|rpm>
+# Usage: packaging/check.sh <lint|test> <deb|rpm|arch>
 #
-#   lint  runs lintian or rpmlint
+#   lint  runs lintian, rpmlint or namcap
 #   test  installs, runs and removes the package in clean containers
 #
 # Everything runs in containers; nothing is installed on this system.
@@ -13,6 +13,9 @@ cd "$(dirname -- "$0")/.."
 
 readonly DEB_IMAGES=(debian:12 debian:13 ubuntu:22.04 ubuntu:24.04)
 readonly RPM_IMAGES=(fedora:latest)
+# --disable-sandbox below: the download sandbox of pacman needs kernel features that a
+# container may not have.
+readonly ARCH_IMAGE=archlinux:latest
 
 action="${1:-}"
 format="${2:-}"
@@ -27,7 +30,8 @@ die() {
 case "$format" in
 deb) package="tildr_${version}-${pkgrel}_amd64.deb" ;;
 rpm) package="tildr-${version}-${pkgrel}.x86_64.rpm" ;;
-*) die "usage: $0 <lint|test> <deb|rpm>" ;;
+arch) package="tildr-${version}-${pkgrel}-x86_64.pkg.tar.zst" ;;
+*) die "usage: $0 <lint|test> <deb|rpm|arch>" ;;
 esac
 [ -f "dist/$package" ] || die "dist/$package not found. Run: make $format"
 
@@ -58,6 +62,15 @@ lint-rpm)
     dnf --quiet --assumeyes install rpmlint
     rpmlint --config /packaging/rpm/rpmlint.toml "/dist/$PACKAGE"'
   ;;
+lint-arch)
+  # namcap always exits with 0; its errors are the lines with " E: ". Those about the
+  # Nautilus plugin are ignored: its dependencies are optional.
+  # shellcheck disable=SC2016 # expanded inside the container
+  run "$ARCH_IMAGE" '
+    pacman -Syu --disable-sandbox --noconfirm --needed namcap >/dev/null
+    namcap "/dist/$PACKAGE" | tee /tmp/namcap
+    ! grep " E: " /tmp/namcap | grep -qv nautilus-python/extensions'
+  ;;
 test-deb)
   for image in "${DEB_IMAGES[@]}"; do
     # shellcheck disable=SC2016 # expanded inside the container
@@ -80,5 +93,15 @@ test-rpm)
       sh /packaging/smoke.sh removed'
   done
   ;;
-*) die "usage: $0 <lint|test> <deb|rpm>" ;;
+test-arch)
+  # -Syu: Arch Linux does not support installing on a partly updated system.
+  # shellcheck disable=SC2016 # expanded inside the container
+  run "$ARCH_IMAGE" '
+    pacman -Syu --disable-sandbox --noconfirm >/dev/null
+    pacman -U --noconfirm "/dist/$PACKAGE" >/dev/null
+    sh /packaging/smoke.sh "$VERSION"
+    pacman -R --noconfirm tildr >/dev/null
+    sh /packaging/smoke.sh removed'
+  ;;
+*) die "usage: $0 <lint|test> <deb|rpm|arch>" ;;
 esac

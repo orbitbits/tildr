@@ -16,7 +16,7 @@ MAN_FILES := $(patsubst $(DOCS_MD_DIR)/%.md,$(DOCS_MAN_DIR)/%.1,$(MD_FILES))
 # ----- Targets -----
 
 .PHONY: all build check release macos fmt fmt-check clippy test tests audit deny machete docs-version docs-version-check man man-gz \
-	dist deb rpm packages lint-packages test-packages lint-scripts aur aur-publish clean push push-lease
+	dist deb rpm arch packages lint-packages test-packages lint-scripts aur aur-publish clean push push-lease
 
 # ----- Default -----
 all: build
@@ -80,23 +80,25 @@ man-gz: man
 	gzip -f $(DOCS_MAN_DIR)/tildr*.1
 
 # ----- Packages (Linux) -----
-# deb and rpm carry the binary of dist/; see packaging/build.sh.
+# deb, rpm and arch carry the binary of dist/; see packaging/build.sh.
 dist:
 	cargo build --release --target x86_64-unknown-linux-gnu --locked
 	install -Dm755 target/x86_64-unknown-linux-gnu/release/tildr dist/tildr-$(VERSION)-linux-x86_64
 
-deb rpm: dist
+deb rpm arch: dist
 	packaging/build.sh $@
 
-packages: deb rpm
+packages: deb rpm arch
 
 lint-packages:
 	packaging/check.sh lint deb
 	packaging/check.sh lint rpm
+	packaging/check.sh lint arch
 
 test-packages:
 	packaging/check.sh test deb
 	packaging/check.sh test rpm
+	packaging/check.sh test arch
 
 lint-scripts:
 	shellcheck packaging/*.sh tools/scripts/*.sh

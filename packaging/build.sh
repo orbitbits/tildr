@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds the Debian or RPM package from the release binary in dist/.
-# Usage: packaging/build.sh <deb|rpm>
+# Builds the Debian, RPM or Arch Linux package from the release binary in dist/.
+# Usage: packaging/build.sh <deb|rpm|arch>
 #
 # Nothing is compiled or downloaded: the package carries exactly the binary that
-# the release publishes. When dpkg-deb or rpmbuild is not installed, that last
-# step runs in a container.
+# the release publishes. When dpkg-deb, rpmbuild or makepkg is not installed,
+# that last step runs in a container.
 #
 #   TILDR_PKGREL     package revision (default: 1)
 #   TILDR_CONTAINER  container program (default: docker, then podman)
@@ -14,12 +14,13 @@ cd "$(dirname -- "$0")/.."
 
 readonly DEB_IMAGE=ubuntu:24.04
 readonly RPM_IMAGE=fedora:latest
+readonly ARCH_IMAGE=archlinux:base-devel
 
 format="${1:-}"
 case "$format" in
-deb | rpm) ;;
+deb | rpm | arch) ;;
 *)
-  echo "Usage: $0 <deb|rpm>" >&2
+  echo "Usage: $0 <deb|rpm|arch>" >&2
   exit 2
   ;;
 esac
@@ -151,6 +152,40 @@ build_rpm() {
       chown -R --reference=/work /work' sh "${args[@]//@TOP@//work}"
   fi
   install -m644 "$work/rpmbuild/RPMS/x86_64/$package" "dist/$package"
+  echo "Generated dist/$package"
+}
+
+build_arch() {
+  local package="tildr-${version}-${pkgrel}-x86_64.pkg.tar.zst"
+
+  install_common
+  install_file LICENSE usr/share/licenses/tildr/LICENSE
+  install_file CHANGELOG.md usr/share/doc/tildr/CHANGELOG.md
+  sed -e "s/@VERSION@/$version/" -e "s/@PKGREL@/$pkgrel/" \
+    packaging/arch/PKGBUILD.in >"$work/PKGBUILD"
+
+  # --nodeps: nothing is compiled, so the dependencies are not needed here.
+  local command=(
+    env PKGEXT=.pkg.tar.zst "PACKAGER=$(sed -n 's/^# Maintainer: //p' packaging/arch/PKGBUILD.in)"
+    makepkg --nodeps --nosign
+  )
+  if command -v makepkg >/dev/null 2>&1; then
+    (cd "$work" && PKGDEST="$work" BUILDDIR="$work/build" "${command[@]}")
+  else
+    # makepkg refuses to run as root, so it works on a copy owned by another user.
+    # shellcheck disable=SC2016 # expanded inside the container
+    in_container "$ARCH_IMAGE" sh -ec '
+      package=$1
+      shift
+      useradd --create-home builder
+      cp -r root PKGBUILD /home/builder/
+      chown -R builder: /home/builder
+      cd /home/builder
+      setpriv --reuid=builder --regid=builder --init-groups env HOME=/home/builder "$@"
+      install -m644 "$package" /work/
+      chown --reference=/work "/work/$package"' sh "$package" "${command[@]}"
+  fi
+  install -m644 "$work/$package" "dist/$package"
   echo "Generated dist/$package"
 }
 

@@ -180,7 +180,7 @@ jobs:
           if-no-files-found: error
 
   package-linux:
-    name: Build DEB and RPM
+    name: Build Linux packages
     needs:
       - prepare
       - build-linux
@@ -200,13 +200,14 @@ jobs:
           name: release-linux
           path: dist
 
-      - name: Build DEB and RPM
+      - name: Build DEB, RPM and Arch packages
         run: |
           chmod +x dist/tildr-*
           sudo apt-get -qq update
           sudo apt-get -qq install -y rpm
           packaging/build.sh deb
           packaging/build.sh rpm
+          packaging/build.sh arch
 
       - name: Install and run the DEB
         env:
@@ -215,7 +216,10 @@ jobs:
           sudo apt-get -qq install -y --no-install-recommends ./dist/*.deb
           sudo sh packaging/smoke.sh "$VERSION"
 
-      # orbitbits/packaging downloads the next two by name.
+      - name: Install and run the Arch package
+        run: packaging/check.sh test arch
+
+      # orbitbits/packaging downloads the next three by name.
       - name: Upload DEB
         uses: actions/upload-artifact@v7
         with:
@@ -228,6 +232,13 @@ jobs:
         with:
           name: tildr-rpm
           path: dist/*.rpm
+          if-no-files-found: error
+
+      - name: Upload Arch package
+        uses: actions/upload-artifact@v7
+        with:
+          name: tildr-arch
+          path: dist/*.pkg.tar.zst
           if-no-files-found: error
 
   build-macos:
@@ -362,9 +373,9 @@ jobs:
             dist/SHA256SUMS.sig
 
   # orbitbits/packaging refuses a run with failed jobs and downloads the artifacts
-  # tildr-deb and tildr-rpm from it, so only notify-site, which never fails, runs after it.
+  # tildr-deb, tildr-rpm and tildr-arch from it, so only notify-site, which never fails, runs after it.
   publish-packages:
-    name: Publish DEB and RPM
+    name: Publish DEB, RPM and Arch packages
     needs: publish
     runs-on: ubuntu-latest
     permissions: {}
@@ -380,7 +391,7 @@ jobs:
             echo "::warning::ORBITBITS_PACKAGING_TOKEN is not set; the packages were not published. Set it and run this job again."
             exit 0
           fi
-          for format in deb rpm; do
+          for format in deb rpm arch; do
             gh api repos/orbitbits/packaging/dispatches \
               -f event_type=publish-package \
               -f "client_payload[package_type]=$format" \

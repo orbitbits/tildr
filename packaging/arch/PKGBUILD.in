@@ -1,0 +1,23 @@
+# Maintainer: William Canin <hello.williamcanin@gmail.com>
+# Built by packaging/build.sh, which prepares the files in root/.
+# The AUR package, tildr-bin, is another one: packaging/aur/.
+
+pkgname=tildr
+pkgver=@VERSION@
+pkgrel=@PKGREL@
+pkgdesc="Declarative manager for your HOME directory"
+arch=('x86_64')
+url="https://orbitbits.com/tildr"
+license=('AGPL-3.0-only')
+depends=('glibc' 'libgcc' 'git' 'less')
+optdepends=(
+  'python-nautilus: Nautilus file manager plugin'
+  'dolphin: Dolphin file manager plugin'
+)
+conflicts=('tildr-bin')
+# The binary is already built and stripped.
+options=('!strip' '!debug')
+
+package() {
+  cp -a "$startdir/root/." "$pkgdir/"
+}
