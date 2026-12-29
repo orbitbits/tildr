@@ -7,7 +7,7 @@ tildr\-security \[em] binary verification and release security for Tildr
 .IP
 .EX
 gpg \-\-verify SHA256SUMS.sig SHA256SUMS
-sha256sum \-c SHA256SUMS
+sha256sum \-\-ignore\-missing \-c SHA256SUMS
 .EE
 .SH DESCRIPTION
 All Tildr releases are signed with a GPG key held by the project
@@ -44,7 +44,7 @@ After downloading the binary, \f[B]SHA256SUMS\f[R], and
 gpg \-\-verify SHA256SUMS.sig SHA256SUMS
 
 \f[I]# Step 2: verify the binary checksum\f[R]
-sha256sum \-c SHA256SUMS
+sha256sum \-\-ignore\-missing \-c SHA256SUMS
 .EE
 .PP
 Both commands must succeed.

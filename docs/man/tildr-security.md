@@ -14,7 +14,7 @@ tildr-security — binary verification and release security for Tildr
 
 ```sh
 gpg --verify SHA256SUMS.sig SHA256SUMS
-sha256sum -c SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
 ```
 
 # DESCRIPTION
@@ -52,7 +52,7 @@ After downloading the binary, **SHA256SUMS**, and **SHA256SUMS.sig**:
 gpg --verify SHA256SUMS.sig SHA256SUMS
 
 # Step 2: verify the binary checksum
-sha256sum -c SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
 ```
 
 Both commands must succeed. A valid run looks like:

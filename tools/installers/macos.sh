@@ -50,7 +50,8 @@ MAN_BASE_URL="https://raw.githubusercontent.com/${REPO}/${BRANCH}/docs/man/dist"
 MAN_PAGES="${PKG_NAME}.1
 ${PKG_NAME}-config.1
 ${PKG_NAME}-commands.1
-${PKG_NAME}-security.1"
+${PKG_NAME}-security.1
+${PKG_NAME}-plugins.1"
 
 # ----- UI -----
 title()   { printf "\033[0;35m[ %s ]\033[0m\n" "$1"; }
@@ -116,29 +117,31 @@ download_file() {
 verify_checksum() {
 	file="$1"
 	version="$2"
+	asset="$3"
 
 	# macOS uses shasum instead of sha256sum
 	if ! command -v shasum >/dev/null 2>&1; then
-		warning "shasum not found, skipping verification"
-		return 0
+		error "shasum is required to verify the download"
+		exit 1
 	fi
 
 	SHA256SUMS_URL="https://github.com/${REPO}/releases/download/v${version}/SHA256SUMS"
 	TMP_SHA=$(mktemp 2>/dev/null || echo "/tmp/SHA256SUMS.$$")
 
 	if ! download_file "${SHA256SUMS_URL}" "${TMP_SHA}"; then
-		warning "Checksum file not found, skipping verification"
-		return 0
+		rm -f "${TMP_SHA}"
+		error "Could not download SHA256SUMS to verify ${asset}"
+		exit 1
 	fi
 
-	EXPECTED=$(grep "$(basename "$file")" "${TMP_SHA}" | awk '{print $1}')
+	EXPECTED=$(awk -v name="$asset" '$2 == name || $2 == "*" name { print $1; exit }' "${TMP_SHA}")
 	ACTUAL=$(shasum -a 256 "$file" | awk '{print $1}')
 
 	rm -f "${TMP_SHA}"
 
 	if [ -z "${EXPECTED}" ]; then
-		warning "Checksum entry not found, skipping"
-		return 0
+		error "SHA256SUMS has no entry for ${asset}"
+		exit 1
 	fi
 
 	if [ "${EXPECTED}" != "${ACTUAL}" ]; then
@@ -147,6 +150,17 @@ verify_checksum() {
 	fi
 
 	finish "Checksum verified"
+}
+
+# ----- Install a system file -----
+# mktemp creates files that only the current user can read, and mv keeps that.
+install_file() {
+	mode="$1"
+	source="$2"
+	target="$3"
+
+	$SUDO chmod "$mode" "$source"
+	$SUDO mv "$source" "$target"
 }
 
 # ----- License -----
@@ -160,7 +174,7 @@ install_license() {
 		return 0
 	fi
 
-	$SUDO mv "${TMP_LICENSE}" "${LICENSE_DIR}/LICENSE"
+	install_file 644 "${TMP_LICENSE}" "${LICENSE_DIR}/LICENSE"
 
 	finish "LICENSE installed"
 }
@@ -182,7 +196,7 @@ install_man_pages() {
 			continue
 		fi
 
-		$SUDO mv "$TMP_MAN" "${MAN_DIR}/${page}"
+		install_file 644 "$TMP_MAN" "${MAN_DIR}/${page}"
 	done
 
 	$SUDO /usr/libexec/makewhatis "${BREW_PREFIX}/share/man" >/dev/null 2>&1 || true
@@ -288,16 +302,15 @@ fi
 finish "Download complete"
 
 # ----- Checksum -----
-verify_checksum "${TMPFILE}" "${VERSION_TAG}"
+verify_checksum "${TMPFILE}" "${VERSION_TAG}" "${PRIMARY_URL##*/}"
 
 # ----- Install (atomic) -----
 TMP_INSTALL=$(mktemp 2>/dev/null || echo "/tmp/${PKG_NAME}-install.$$")
 
 cp "${TMPFILE}" "$TMP_INSTALL"
-chmod +x "$TMP_INSTALL"
 
 $SUDO mkdir -p "${INSTALLATION_DIR}"
-$SUDO mv "$TMP_INSTALL" "${INSTALLATION_DIR}/${BIN_NAME}"
+install_file 755 "$TMP_INSTALL" "${INSTALLATION_DIR}/${BIN_NAME}"
 
 finish "Binary installed"
 
