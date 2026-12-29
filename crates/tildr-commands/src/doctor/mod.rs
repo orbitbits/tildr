@@ -2,11 +2,11 @@ mod checks;
 mod output;
 mod utils;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use std::sync::OnceLock;
 use tildr_core::context::Context;
 use tildr_repo::ManagedEntry;
-use tildr_ui::{color::Colorize, icons, info, success};
+use tildr_ui::{color::Colorize, icons, success};
 
 use self::checks::*;
 use crate::utils::target::scan_effective_entries;
@@ -35,13 +35,14 @@ impl<'a> Doctor<'a> {
   fn run(mut self) -> Result<()> {
     println!("Checking environment...\n");
 
-    let checks: [&dyn DoctorCheck; 6] = [
+    let checks: [&dyn DoctorCheck; 7] = [
       &RepositoryCheck,
       &ConfigCheck,
       &GitCheck,
       &PermissionsCheck,
       &DiskCheck,
       &SymlinkCheck,
+      &SecretsCheck,
     ];
 
     for check in checks {
@@ -55,18 +56,17 @@ impl<'a> Doctor<'a> {
 
     println!();
 
-    if self.issues == 0 {
-      success("All checks passed");
-    } else {
-      info(&format!(
+    if self.issues > 0 {
+      bail!(
         "{} check{} failed, {} issue{} found",
         self.failed_checks,
         if self.failed_checks == 1 { "" } else { "s" },
         self.issues,
         if self.issues == 1 { "" } else { "s" }
-      ));
+      );
     }
 
+    success("All checks passed");
     Ok(())
   }
 

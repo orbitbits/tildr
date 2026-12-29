@@ -2,6 +2,7 @@ use super::constants::APP_NAME;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf};
+use tildr_fs::utils::write_atomic;
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 #[serde(default)]
@@ -125,8 +126,7 @@ impl Config {
       fs::create_dir_all(parent)?;
     }
     let content = toml::to_string_pretty(self)?;
-    fs::write(&path, content)?;
-    Ok(())
+    write_atomic(&path, content)
   }
 
   pub fn repo_path(&self) -> PathBuf {

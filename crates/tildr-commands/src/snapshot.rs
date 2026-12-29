@@ -7,6 +7,8 @@ use std::process::Command as StdCommand;
 use tildr_core::context::Context;
 use tildr_fs::paths::expand_home;
 
+use crate::profile::Profiles;
+
 pub fn run(ctx: &Context, output: &Option<String>) -> Result<()> {
   let git_available = ctx.config.git.operations_enabled();
   let has_secrets = ctx.repo_path.join(".tildr/encrypted.gpg").exists();
@@ -22,6 +24,7 @@ pub fn run(ctx: &Context, output: &Option<String>) -> Result<()> {
     remote_url.as_deref(),
     has_secrets,
     git_available,
+    Profiles::load(ctx)?.active.as_deref(),
   );
 
   match output {
@@ -34,6 +37,11 @@ pub fn run(ctx: &Context, output: &Option<String>) -> Result<()> {
       let mut file = fs::File::create(&path)
         .with_context(|| format!("Failed to create file: {}", path.display()))?;
       file.write_all(script.as_bytes())?;
+      #[cfg(unix)]
+      {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o755))?;
+      }
       println!(
         "{} {}",
         style("Snapshot script created:").green().bold(),
@@ -69,6 +77,7 @@ fn generate_script(
   remote_url: Option<&str>,
   has_secrets: bool,
   git_available: bool,
+  active_profile: Option<&str>,
 ) -> String {
   let today = chrono::Local::now().format("%Y-%m-%d");
   let repo_display = repo_path.display();
@@ -107,10 +116,16 @@ echo ""
   script.push_str(
     r#"info "[1/5] Checking prerequisites..."
 
-command -v git >/dev/null 2>&1 || error "git is not installed. Please install git first."
 command -v tildr >/dev/null 2>&1 || error "tildr is not installed. Please install tildr first."
 "#,
   );
+
+  if git_available {
+    script.push_str(
+      r#"command -v git >/dev/null 2>&1 || error "git is not installed. Please install git first."
+"#,
+    );
+  }
 
   if has_secrets {
     script.push_str(
@@ -174,7 +189,19 @@ fi
     r#"
 info "[3/5] Initializing Tildr..."
 tildr init --repo "$DEST" --no-git
+"#,
+  );
 
+  // The active profile is local to each machine, so the script selects it.
+  if let Some(profile) = active_profile {
+    script.push_str(&format!(
+      "tildr profile set \"{}\"\n",
+      shell_double_quoted(profile)
+    ));
+  }
+
+  script.push_str(
+    r#"
 info "[4/5] Applying symlinks..."
 tildr apply
 "#,
@@ -232,9 +259,25 @@ mod tests {
       Some("git@example.com:user/dotfiles.git"),
       false,
       true,
+      None,
     );
 
     assert!(script.contains("DEST=\"$HOME/Documents/dotfiles\""));
+  }
+
+  #[test]
+  fn snapshot_without_git_does_not_require_it() {
+    let script = generate_script(
+      Path::new("/home/user/.dotfiles"),
+      Path::new("/home/user"),
+      None,
+      false,
+      false,
+      Some("work"),
+    );
+
+    assert!(!script.contains("command -v git"));
+    assert!(script.contains("tildr profile set \"work\""));
   }
 
   #[test]
@@ -245,6 +288,7 @@ mod tests {
       Some("https://example.com/\"$repo.git"),
       false,
       true,
+      None,
     );
 
     assert!(script.contains(r#"REPO_URL="https://example.com/\"\$repo.git""#));

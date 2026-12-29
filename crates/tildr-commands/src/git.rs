@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Result, bail};
 use std::process::Command;
 use tildr_core::{constants::APP_NAME, context::Context};
 use tildr_domain::GitMode;
@@ -21,6 +21,13 @@ fn run_status(ctx: &Context) -> Result<()> {
   let porcelain = Command::new("git")
     .args([&git_dir, &work_tree, "status", "--porcelain"])
     .output()?;
+
+  if !porcelain.status.success() {
+    bail!(
+      "git status failed: {}",
+      String::from_utf8_lossy(&porcelain.stderr).trim()
+    );
+  }
 
   let is_clean = porcelain.stdout.is_empty();
 

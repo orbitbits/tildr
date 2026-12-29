@@ -10,7 +10,7 @@ EXAMPLE:
 )]
 pub struct Command {
   /// Show what would be done without making changes
-  #[arg(short, long)]
+  #[arg(short = 'n', short_alias = 'd', long)]
   pub dry_run: bool,
 
   /// Suppress output

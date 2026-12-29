@@ -297,6 +297,211 @@ mod tests {
     Ok(())
   }
 
+  fn sync() -> Result<()> {
+    dispatch(Commands::Sync {
+      dry_run: false,
+      quiet: true,
+      force: false,
+    })
+  }
+
+  /// The link was made by an older version, so nothing recorded it.
+  #[cfg(unix)]
+  #[test]
+  fn sync_removes_the_link_of_a_file_deleted_elsewhere() -> Result<()> {
+    let _env_lock = lock_env();
+    let fixture = SyncFixture::new("deleted-elsewhere")?;
+    let _env_guard = EnvGuard::set(&fixture.home, &fixture.xdg_config);
+    write_config()?;
+    write_file(&fixture.repo, "common/.a", "a")?;
+    git(&fixture.repo, ["add", "."])?;
+    git(&fixture.repo, ["commit", "-m", "add file"])?;
+    git(&fixture.repo, ["push", "origin", "HEAD"])?;
+    let link = fixture.home.join(".a");
+    std::os::unix::fs::symlink(fixture.repo.join("common/.a"), &link)?;
+
+    let other = fixture.root.join("other");
+    clone_repo(&fixture.remote, &other)?;
+    configure_git_user(&other)?;
+    git(&other, ["rm", "common/.a"])?;
+    git(&other, ["commit", "-m", "delete file"])?;
+    git(&other, ["push", "origin", "HEAD"])?;
+
+    sync()?;
+
+    assert!(link.symlink_metadata().is_err());
+    Ok(())
+  }
+
+  #[test]
+  fn sync_creates_the_branch_on_an_empty_remote() -> Result<()> {
+    let _env_lock = lock_env();
+    let fixture = SyncFixture::new("empty-remote")?;
+    let _env_guard = EnvGuard::set(&fixture.home, &fixture.xdg_config);
+    write_config_with(|config| config.git.sync_remote = "empty".to_string())?;
+    git_in(&fixture.root, ["init", "--bare", "empty.git"])?;
+    let empty = fixture.root.join("empty.git");
+    git(
+      &fixture.repo,
+      ["remote", "add", "empty", &empty.to_string_lossy()],
+    )?;
+    git(&fixture.repo, ["branch", "--unset-upstream"])?;
+
+    sync()?;
+
+    assert_eq!(
+      head_ref(&fixture.repo, "HEAD")?,
+      bare_head_ref(&empty, &fixture.branch)?
+    );
+    Ok(())
+  }
+
+  #[test]
+  fn sync_leaves_an_unfinished_merge_alone() -> Result<()> {
+    let _env_lock = lock_env();
+    let fixture = SyncFixture::new("unfinished-merge")?;
+    let _env_guard = EnvGuard::set(&fixture.home, &fixture.xdg_config);
+    git(&fixture.repo, ["checkout", "-b", "side"])?;
+    write_file(&fixture.repo, "shared.txt", "side\n")?;
+    git(&fixture.repo, ["commit", "-am", "side"])?;
+    git(&fixture.repo, ["checkout", &fixture.branch])?;
+    write_file(&fixture.repo, "shared.txt", "main\n")?;
+    git(&fixture.repo, ["commit", "-am", "main"])?;
+    assert!(git(&fixture.repo, ["merge", "side"]).is_err());
+    let head = head_ref(&fixture.repo, "HEAD")?;
+
+    for auto_commit in [true, false] {
+      write_config_with(|config| config.git.auto_commit = auto_commit)?;
+      assert!(sync().is_err());
+      assert_eq!(head_ref(&fixture.repo, "HEAD")?, head);
+      assert!(fixture.repo.join(".git/MERGE_HEAD").exists());
+    }
+
+    // Other commands commit too, and must not commit the conflict markers.
+    write_config_with(|config| config.git.auto_commit = true)?;
+    dispatch(Commands::Exclude {
+      mode: tildr_domain::ExcludeMode::Add {
+        pattern: "*.log".to_string(),
+      },
+    })?;
+    assert_eq!(head_ref(&fixture.repo, "HEAD")?, head);
+    Ok(())
+  }
+
+  #[test]
+  fn sync_keeps_the_bundle_when_a_secret_is_not_in_home() -> Result<()> {
+    let _env_lock = lock_env();
+    let fixture = SyncFixture::new("missing-secret")?;
+    let _env_guard = EnvGuard::set(&fixture.home, &fixture.xdg_config);
+    write_config_with(|config| config.git.auto_commit = true)?;
+    write_file(&fixture.repo, ".tildr/encrypted-items", ".here\n.absent\n")?;
+    write_file(&fixture.repo, ".tildr/encrypted.gpg", "complete bundle")?;
+    write_file(&fixture.home, ".here", "secret")?;
+
+    sync()?;
+
+    assert_eq!(
+      fs::read_to_string(fixture.repo.join(".tildr/encrypted.gpg"))?,
+      "complete bundle"
+    );
+    assert_eq!(
+      head_ref(&fixture.repo, "HEAD")?,
+      bare_head_ref(&fixture.remote, &fixture.branch)?
+    );
+    Ok(())
+  }
+
+  #[test]
+  fn init_without_repo_keeps_the_configured_repository() -> Result<()> {
+    let _env_lock = lock_env();
+    let fixture = SyncFixture::new("init-keeps-repo")?;
+    let _env_guard = EnvGuard::set(&fixture.home, &fixture.xdg_config);
+    write_config_with(|config| config.core.repo = "~/mine".to_string())?;
+
+    dispatch(Commands::Init {
+      repo: None,
+      no_git: true,
+      force: false,
+      quiet: true,
+    })?;
+
+    assert_eq!(Config::load()?.core.repo, "~/mine");
+    Ok(())
+  }
+
+  #[test]
+  fn git_status_fails_when_the_repository_is_not_under_git() -> Result<()> {
+    let _env_lock = lock_env();
+    let fixture = SyncFixture::new("git-status")?;
+    let _env_guard = EnvGuard::set(&fixture.home, &fixture.xdg_config);
+    write_config()?;
+    fs::rename(fixture.repo.join(".git"), fixture.root.join("moved-git"))?;
+
+    assert!(
+      dispatch(Commands::Git {
+        mode: tildr_domain::GitMode::Status,
+      })
+      .is_err()
+    );
+    Ok(())
+  }
+
+  #[test]
+  fn doctor_and_json_status_fail_when_a_link_is_missing() -> Result<()> {
+    let _env_lock = lock_env();
+    let fixture = SyncFixture::new("exit-codes")?;
+    let _env_guard = EnvGuard::set(&fixture.home, &fixture.xdg_config);
+    write_config()?;
+    write_file(&fixture.repo, "common/.a", "a")?;
+    git(&fixture.repo, ["add", "."])?;
+    git(&fixture.repo, ["commit", "-m", "add file"])?;
+    let status = || {
+      dispatch(Commands::Status {
+        json: true,
+        counter: false,
+        all: false,
+        less: false,
+        profile: Some("no-profile".to_string()),
+      })
+    };
+
+    assert!(dispatch(Commands::Doctor).is_err());
+    assert!(status().is_err());
+
+    dispatch(Commands::Apply {
+      check: false,
+      dry_run: false,
+      force: false,
+      verbose: false,
+      quiet: true,
+    })?;
+    dispatch(Commands::Doctor)?;
+    status()
+  }
+
+  #[test]
+  fn backup_is_private_and_stays_out_of_the_repository() -> Result<()> {
+    let _env_lock = lock_env();
+    let fixture = SyncFixture::new("backup")?;
+    let _env_guard = EnvGuard::set(&fixture.home, &fixture.xdg_config);
+    write_config()?;
+    let backup = |path: PathBuf| {
+      dispatch(Commands::Backup {
+        output: Some(path.display().to_string()),
+      })
+    };
+
+    let output = fixture.home.join("backup.tar.gz");
+    backup(output.clone())?;
+    #[cfg(unix)]
+    {
+      use std::os::unix::fs::PermissionsExt;
+      assert_eq!(fs::metadata(&output)?.permissions().mode() & 0o777, 0o600);
+    }
+    assert!(backup(fixture.repo.join("backup.tar.gz")).is_err());
+    Ok(())
+  }
+
   struct SyncFixture {
     root: PathBuf,
     home: PathBuf,

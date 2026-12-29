@@ -1,14 +1,15 @@
 use anyhow::{Result, bail};
 use std::process::Command;
 use tildr_core::{CryptoMode, config::Config, context::Context};
-use tildr_crypto::{EncryptManifest, GpgIntegration, detect_gpg_available};
+use tildr_crypto::{EncryptManifest, GpgIntegration, Recipient, detect_gpg_available};
 use tildr_domain::SecretMode;
 use tildr_fs::paths::resolve_home_path;
-use tildr_ui::{color::Colorize, info, prompt::MinimalTheme, success};
+use tildr_ui::{color::Colorize, info, prompt::MinimalTheme, success, warn};
 
 use crate::profile::Profiles;
 use crate::utils::auto_commit::auto_commit;
-use crate::utils::target::logical_home_candidates;
+use crate::utils::{secrets::add_to_gitignore, target::logical_home_candidates};
+use tildr_utils::confirm::confirm;
 
 pub fn run(ctx: &Context, mode: SecretMode) -> Result<()> {
   if !detect_gpg_available() {
@@ -34,6 +35,14 @@ pub fn run(ctx: &Context, mode: SecretMode) -> Result<()> {
         .to_string_lossy()
         .to_string();
 
+      // Encrypt first: the source only leaves Git once the bundle holds it.
+      let mut entries = manifest.entries()?;
+      if !entries.contains(&relative) {
+        entries.push(relative.clone());
+      }
+      encrypt_bundle(ctx, &gpg, &entries)?;
+      success("Encrypted bundle updated");
+
       manifest.add(&relative)?;
       info(&format!("Added to .tildr/encrypted-items: {}", relative));
 
@@ -43,14 +52,15 @@ pub fn run(ctx: &Context, mode: SecretMode) -> Result<()> {
         .strip_prefix(&ctx.repo_path)
         .map(|path| path.display().to_string())
         .unwrap_or_else(|_| relative.clone());
-      add_to_gitignore(&ctx.repo_path, &git_path)?;
-      if ctx.config.git.operations_enabled() && ctx.repo_path.join(".git").is_dir() {
-        git_untrack_if_tracked(&ctx.repo_path, &git_path)?;
+      add_to_gitignore(&ctx.repo_path, std::slice::from_ref(&git_path))?;
+      if ctx.config.git.operations_enabled()
+        && ctx.repo_path.join(".git").is_dir()
+        && git_untrack_if_tracked(&ctx.repo_path, &git_path)?
+      {
+        warn(&format!(
+          "{git_path} was already committed. Earlier versions remain readable in the Git history; replace the secret if the repository was shared."
+        ));
       }
-
-      let entries = manifest.entries()?;
-      encrypt_bundle(ctx, &gpg, &entries)?;
-      success("Encrypted bundle updated");
 
       auto_commit(ctx, &format!("secret: add {}", relative));
     }
@@ -117,31 +127,79 @@ pub fn run(ctx: &Context, mode: SecretMode) -> Result<()> {
       auto_commit(ctx, "secret: re-encrypt");
     }
 
-    SecretMode::Decrypt => {
-      if !gpg.bundle_path().exists() {
-        bail!("No encrypted bundle found. Use: tildr secret add <file>");
-      }
-      info("Decrypting bundle...");
-      gpg.decrypt(&ctx.home_path)?;
-      success("Files restored to HOME");
-    }
+    SecretMode::Decrypt { force } => decrypt_bundle(ctx, force)?,
   }
 
   Ok(())
 }
 
-pub fn encrypt_bundle(ctx: &Context, gpg: &GpgIntegration, entries: &[String]) -> Result<()> {
-  match ctx.config.crypto.mode {
-    CryptoMode::Symmetric => {
-      gpg.encrypt_symmetric(entries, &ctx.home_path)?;
-    }
-    CryptoMode::Asymmetric => {
-      let key = resolve_gpg_key(ctx, gpg)?;
-      gpg.encrypt_asymmetric(entries, &ctx.home_path, &key)?;
-    }
+/// Restore the registered secrets to HOME. Local versions that differ are only
+/// replaced with `force` or after confirmation.
+pub fn decrypt_bundle(ctx: &Context, force: bool) -> Result<()> {
+  let gpg = GpgIntegration::new(&ctx.repo_path);
+  if !gpg.bundle_path().exists() {
+    bail!("No encrypted bundle found. Use: tildr secret add <file>");
   }
 
+  info("Decrypting bundle...");
+  let entries = EncryptManifest::new(&ctx.repo_path).entries()?;
+  let bundle = gpg.decrypt(&entries, &ctx.home_path)?;
+
+  let conflicts = bundle.conflicts();
+  let overwrite = conflicts.is_empty() || force || {
+    warn("These files in HOME differ from the encrypted versions:");
+    for file in &conflicts {
+      println!("  ~/{}", file.display());
+    }
+    confirm(false, "Replace them with the encrypted versions? [y/N]: ").is_ok()
+  };
+
+  let written = bundle.install(&ctx.home_path, overwrite)?;
+  success(&format!("{written} file(s) restored to HOME"));
+  if !overwrite {
+    info(&format!("{} local version(s) kept", conflicts.len()));
+  }
+
+  let lost: Vec<String> = bundle
+    .link_only()
+    .iter()
+    .chain(bundle.missing())
+    .map(|path| format!("  ~/{}", path.display()))
+    .collect();
+  if !lost.is_empty() {
+    bail!(
+      "The bundle does not hold the content of:\n{}\nOn a machine that still has these files, run `tildr secret encrypt` and `tildr sync`.",
+      lost.join("\n")
+    );
+  }
   Ok(())
+}
+
+/// Update the manifest and the bundle after a registered file was renamed.
+pub fn follow_rename(ctx: &Context, from: &str, to: &str) -> Result<()> {
+  let manifest = EncryptManifest::new(&ctx.repo_path);
+  if !manifest.rename(from, to)? {
+    return Ok(());
+  }
+
+  let gpg = GpgIntegration::new(&ctx.repo_path);
+  gpg.mark_stale()?;
+  if let Err(err) = encrypt_bundle(ctx, &gpg, &manifest.entries()?) {
+    warn(&format!(
+      "The encrypted bundle still uses the old path ({err:#}). Run `tildr secret encrypt` to update it."
+    ));
+  }
+  Ok(())
+}
+
+pub fn encrypt_bundle(ctx: &Context, gpg: &GpgIntegration, entries: &[String]) -> Result<()> {
+  match ctx.config.crypto.mode {
+    CryptoMode::Symmetric => gpg.encrypt(entries, &ctx.home_path, Recipient::Passphrase),
+    CryptoMode::Asymmetric => {
+      let key = resolve_gpg_key(ctx, gpg)?;
+      gpg.encrypt(entries, &ctx.home_path, Recipient::Key(&key))
+    }
+  }
 }
 
 fn resolve_gpg_key(ctx: &Context, gpg: &GpgIntegration) -> Result<String> {
@@ -194,28 +252,8 @@ fn save_gpg_key_to_config(key_id: &str) -> Result<()> {
   Ok(())
 }
 
-fn add_to_gitignore(repo_path: &std::path::Path, relative: &str) -> Result<()> {
-  let gitignore = repo_path.join(".gitignore");
-  let mut content = if gitignore.exists() {
-    std::fs::read_to_string(&gitignore)?
-  } else {
-    String::new()
-  };
-
-  let line = relative.to_string();
-  if !content.lines().any(|l| l.trim() == line) {
-    if !content.ends_with('\n') && !content.is_empty() {
-      content.push('\n');
-    }
-    content.push_str(&line);
-    content.push('\n');
-    std::fs::write(&gitignore, content)?;
-  }
-
-  Ok(())
-}
-
-fn git_untrack_if_tracked(repo_path: &std::path::Path, relative: &str) -> Result<()> {
+/// Returns whether the file was tracked.
+fn git_untrack_if_tracked(repo_path: &std::path::Path, relative: &str) -> Result<bool> {
   let git_dir = repo_path.join(".git");
   let git_dir_arg = format!("--git-dir={}", git_dir.display());
   let work_tree_arg = format!("--work-tree={}", repo_path.display());
@@ -230,7 +268,8 @@ fn git_untrack_if_tracked(repo_path: &std::path::Path, relative: &str) -> Result
     ])
     .output()?;
 
-  if output.status.success() {
+  let tracked = output.status.success();
+  if tracked {
     let rm_output = Command::new("git")
       .args([&git_dir_arg, &work_tree_arg, "rm", "--cached", relative])
       .output()?;
@@ -243,5 +282,5 @@ fn git_untrack_if_tracked(repo_path: &std::path::Path, relative: &str) -> Result
     }
   }
 
-  Ok(())
+  Ok(tracked)
 }

@@ -1,7 +1,9 @@
 pub mod add;
 pub mod apply;
+pub mod data_safety;
 pub mod group;
 pub mod list;
+pub mod machine_state;
 pub mod mv;
 pub mod profile;
 pub mod restore;

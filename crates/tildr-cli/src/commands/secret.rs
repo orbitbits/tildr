@@ -37,5 +37,9 @@ pub enum CliSecretMode {
   Encrypt,
 
   /// Decrypt the bundle and restore files to HOME
-  Decrypt,
+  Decrypt {
+    /// Replace local files that differ without asking
+    #[arg(short, long)]
+    force: bool,
+  },
 }

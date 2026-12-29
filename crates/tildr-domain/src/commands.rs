@@ -6,7 +6,7 @@ pub enum SecretMode {
   Remove { file: String },
   List,
   Encrypt,
-  Decrypt,
+  Decrypt { force: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,6 +211,8 @@ pub enum ProfileMode {
   },
   Delete {
     name: String,
+    dry_run: bool,
+    force: bool,
   },
   Rename {
     from: Option<String>,

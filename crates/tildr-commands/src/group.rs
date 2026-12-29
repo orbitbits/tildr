@@ -7,7 +7,10 @@ use console::style;
 use dialoguer::Input;
 use serde::{Deserialize, Serialize};
 use tildr_core::context::Context;
-use tildr_fs::symlink::{create_symlink, is_symlink, is_symlink_to};
+use tildr_fs::{
+  symlink::{create_symlink, is_symlink, is_symlink_to, is_symlink_within},
+  utils::write_atomic,
+};
 use tildr_ui::prompt::MinimalTheme;
 use tildr_utils::{fs::tildr_dir, sys::has_display};
 
@@ -50,9 +53,38 @@ impl Groups {
       fs::create_dir_all(parent).context("Failed to create groups directory")?;
     }
     let data = serde_json::to_string_pretty(self).context("Failed to serialize groups")?;
-    fs::write(&path, data).context("Failed to write groups file")?;
-    Ok(())
+    write_atomic(&path, data)
   }
+}
+
+/// Follow a renamed file in every group.
+pub(crate) fn rename_file(ctx: &Context, from: &str, to: &str) -> Result<()> {
+  update_files(ctx, |file| {
+    Some(if file == from { to.to_string() } else { file })
+  })
+}
+
+/// Remove deleted files from every group.
+pub(crate) fn forget_files(ctx: &Context, deleted: &[String]) -> Result<()> {
+  update_files(ctx, |file| (!deleted.contains(&file)).then_some(file))
+}
+
+fn update_files(ctx: &Context, update: impl Fn(String) -> Option<String>) -> Result<()> {
+  let mut groups = Groups::load(ctx)?;
+  let mut changed = false;
+
+  for files in groups.groups.values_mut() {
+    let updated: BTreeSet<String> = files.iter().cloned().filter_map(&update).collect();
+    if !files.iter().eq(updated.iter()) {
+      *files = updated.into_iter().collect();
+      changed = true;
+    }
+  }
+
+  if changed {
+    groups.save(ctx)?;
+  }
+  Ok(())
 }
 
 fn normalize_stored_group_file(ctx: &Context, file: &str) -> String {
@@ -376,11 +408,15 @@ fn unlink(ctx: &Context, name: &str) -> Result<()> {
 
   for file in files {
     let dst = ctx.home_path.join(file);
-    if dst.is_symlink() {
+    if is_symlink_within(&dst, &ctx.repo_path) {
       std::fs::remove_file(&dst).context(format!("Failed to remove symlink '{}'", file))?;
       println!("{} {}", style("Unlinked:").red(), file);
     } else {
-      println!("{} {} (not a symlink)", style("Skipped:").yellow(), file);
+      println!(
+        "{} {} (not linked by Tildr)",
+        style("Skipped:").yellow(),
+        file
+      );
     }
   }
   Ok(())

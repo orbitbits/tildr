@@ -32,8 +32,10 @@ Verifying the signature before installation ensures the binary has not been tamp
 Import the maintainer's public key from a keyserver:
 
 ```sh
-gpg --keyserver keys.openpgp.org --recv-keys E6A5CC75350F3DCE
+gpg --keyserver keys.openpgp.org --recv-keys 6FC4906130203368
 ```
+
+The key fingerprint is `DE28 149E 82A4 6E51 82C4 2E71 6FC4 9061 3020 3368`. Compare it before you trust the key.
 
 Or download and import it directly:
 
@@ -56,7 +58,7 @@ sha256sum -c SHA256SUMS
 Both commands must succeed. A valid run looks like:
 
 ```
-gpg: Good signature from "William Canin <hello.williamcanin@gmail.com>"
+gpg: Good signature from "OrbitBits Release Signing Key (Official release signing key)"
 tildr-0.1.0-linux-x86_64: OK
 ```
 

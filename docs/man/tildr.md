@@ -67,7 +67,7 @@ Instead of keeping the original file in place, **Tildr** moves the managed file 
 - `$HOME` contains symlinks that represent the applied state
 - `apply` re-creates or repairs those symlinks
 - `restore` moves files back from the repository into `$HOME`
-- `unlink` removes symlinks without deleting repository content
+- `unlink` removes only symlinks that point into the repository, without deleting repository content
 - `del` removes managed content from the repository and unlinks it from `$HOME`
 - `open` opens the repository in the configured or system file manager
 - `stats` shows statistics about managed files
@@ -323,7 +323,8 @@ See **tildr-commands(1)** for the full `tildr repo path` documentation.
 - Relative paths for managed targets are interpreted from `$HOME`
 - Directory operations are recursive over effective active-profile variants under that path
 - `apply` does not overwrite conflicting regular files unless `--force` is provided
-- `unlink` removes only symlinks, never repository content
+- `unlink` removes only symlinks that point into the repository, never repository content
+- `restore` refuses to overwrite a HOME file that is not the managed link, unless `--force` is used
 - `restore` physically moves the real file back out of the repository
 - `del` removes repository content; use `--purge` for permanent deletion, otherwise files go to trash
 - `git.auto_commit` affects mutating repository commands and lets `sync` commit pending changes before syncing — not `apply`, `unlink`, `git`, or read-only commands
@@ -339,11 +340,11 @@ See **tildr-commands(1)** for the full `tildr repo path` documentation.
 
 # ENVIRONMENT VARIABLES
 
-**EDITOR**
-:   Editor used by `tildr edit`. Falls back to `$VISUAL`, then `nano`.
-
 **VISUAL**
-:   Alternative editor used by `tildr edit` if `$EDITOR` is not set.
+:   Editor used by `tildr edit`. Checked first. The variable may include arguments, such as `code --wait`.
+
+**EDITOR**
+:   Editor used by `tildr edit` if `$VISUAL` is not set. Falls back to `nano`.
 
 **PAGER**
 :   Pager used by `tildr cat --less` and `tildr status --less`. Falls back to `less -RFX`.
@@ -363,7 +364,7 @@ See **tildr-commands(1)** for the full `tildr repo path` documentation.
 :   Default repository location. Created by `tildr init`.
 
 **~/.dotfiles/.tildr/**
-:   Internal Tildr directory containing encrypted-items, encrypted.gpg, groups.json, and profiles.json.
+:   Internal Tildr directory containing encrypted-items, encrypted.gpg, groups.json, profiles.json, and local.json (this machine's active profile, not committed).
 
 **~/.dotfiles/.tildrignore**
 :   User-defined ignore patterns for repository scanning.

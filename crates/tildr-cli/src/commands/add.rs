@@ -23,7 +23,7 @@ pub struct Command {
   pub profile: Option<String>,
 
   /// Show what would be done without making changes
-  #[arg(short, long)]
+  #[arg(short = 'n', short_alias = 'd', long)]
   pub dry_run: bool,
 
   /// Add to repository without creating a symlink (adds to .tildrignore)

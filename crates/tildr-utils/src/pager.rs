@@ -54,7 +54,11 @@ fn run_pager(cmd: &str, content: &str) -> Result<()> {
     .spawn()?;
 
   if let Some(stdin) = child.stdin.as_mut() {
-    stdin.write_all(content.as_bytes())?;
+    match stdin.write_all(content.as_bytes()) {
+      // The user quit the pager before reading everything.
+      Err(err) if err.kind() == io::ErrorKind::BrokenPipe => {}
+      result => result?,
+    }
   }
 
   let status = child.wait()?;

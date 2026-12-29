@@ -6,7 +6,10 @@ use tildr_ui::{color::Colorize, symbols::icons};
 use tildr_utils::pager::page_string;
 
 use crate::profile::{Profiles, display_profile_name, normalize_profile_name};
-use crate::utils::target::{ManagedEntryProfile, effective_entries, scan_all_entries_with_profile};
+use crate::utils::{
+  local_state::LocalState,
+  target::{ManagedEntryProfile, effective_entries, scan_all_entries_with_profile},
+};
 
 #[derive(Debug, serde::Serialize)]
 pub struct FileStatus {
@@ -25,6 +28,10 @@ pub struct StatusArgs {
 
 pub fn run(ctx: &Context, args: StatusArgs) -> Result<()> {
   if !ctx.repo_path.exists() {
+    if args.json {
+      println!("[]");
+      bail!("Repository not initialized. Run `{APP_NAME} init` first.");
+    }
     let msg = format!("Repository not initialized. Run `{} init` first.", APP_NAME);
     tildr_ui::warn(&msg);
     return Ok(());
@@ -32,7 +39,18 @@ pub fn run(ctx: &Context, args: StatusArgs) -> Result<()> {
 
   let entries = scan_all_entries_with_profile(ctx)?;
 
-  if entries.is_empty() {
+  // Only `--profile` limits the check to the files of the repository.
+  let orphans = if args.profile.is_none() {
+    LocalState::load(ctx)?.orphans(ctx)
+  } else {
+    Vec::new()
+  };
+
+  if entries.is_empty() && orphans.is_empty() {
+    if args.json {
+      println!("[]");
+      return Ok(());
+    }
     let msg = format!("No managed files. Run `{} add <file>` to start.", APP_NAME);
     tildr_ui::info(&msg);
     return Ok(());
@@ -63,7 +81,11 @@ pub fn run(ctx: &Context, args: StatusArgs) -> Result<()> {
   };
   entries_to_show.sort_by(|left, right| left.filepath.cmp(&right.filepath));
 
-  if entries_to_show.is_empty() {
+  if entries_to_show.is_empty() && orphans.is_empty() {
+    if args.json {
+      println!("[]");
+      return Ok(());
+    }
     if args.profile.is_some() {
       tildr_ui::info("No managed files for the specified profile.");
     } else {
@@ -100,6 +122,15 @@ pub fn run(ctx: &Context, args: StatusArgs) -> Result<()> {
     });
   }
 
+  statuses.extend(orphans.iter().map(|orphan| FileStatus {
+    profile: "-".to_string(),
+    filepath: home_display(orphan),
+    status: "broken_symlink".to_string(),
+  }));
+
+  let result = counter_all(&statuses)?;
+  let has_problems = result.1[1] > 0 || result.1[2] > 0 || result.1[3] > 0;
+
   // --- JSON ---
   if args.json {
     if args.less {
@@ -107,10 +138,11 @@ pub fn run(ctx: &Context, args: StatusArgs) -> Result<()> {
     } else {
       println!("{}", serde_json::to_string_pretty(&statuses)?);
     }
+    if has_problems && !args.all {
+      bail!("Status check found problems");
+    }
     return Ok(());
   }
-
-  let result = counter_all(&statuses)?;
 
   // --- COUNTER ---
   if args.counter {
@@ -126,7 +158,6 @@ pub fn run(ctx: &Context, args: StatusArgs) -> Result<()> {
     return Ok(());
   }
 
-  let has_problems = result.1[1] > 0 || result.1[2] > 0 || result.1[3] > 0;
   let buf = if args.all {
     render_all_statuses(&statuses)?
   } else if has_problems {

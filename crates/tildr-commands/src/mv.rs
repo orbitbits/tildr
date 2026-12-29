@@ -18,9 +18,12 @@ use tildr_ui::{
 
 use crate::utils::{
   auto_commit::auto_commit_dry_run,
+  secrets::add_to_gitignore,
   target::{ResolvedTarget, resolve_target},
 };
-use tildr_utils::ops::cleanup_empty_ancestors;
+use crate::{group, secret};
+use tildr_crypto::EncryptManifest;
+use tildr_utils::{fs::move_file, ops::cleanup_empty_ancestors};
 
 pub struct MvArgs {
   pub source: Option<String>,
@@ -130,7 +133,18 @@ pub fn run(ctx: &Context, args: MvArgs) -> Result<()> {
   }
 
   // --- Move file in repo ---
-  fs::rename(&source_repo, &dest_repo)?;
+  let source_name = source_rel.display().to_string();
+  let dest_name = dest_rel.display().to_string();
+  let is_secret = EncryptManifest::new(&ctx.repo_path)
+    .entries()?
+    .contains(&source_name);
+  if is_secret {
+    // Before the move, so the new path is never seen by Git.
+    let ignored = dest_repo.strip_prefix(&ctx.repo_path)?;
+    add_to_gitignore(&ctx.repo_path, &[ignored.display().to_string()])?;
+  }
+
+  move_file(&source_repo, &dest_repo)?;
 
   if is_symlink(&source_home) && is_symlink_within(&source_home, &ctx.repo_path) {
     remove_file_or_dir(&source_home)?;
@@ -149,6 +163,11 @@ pub fn run(ctx: &Context, args: MvArgs) -> Result<()> {
       quiet: true,
     },
   )?;
+
+  group::rename_file(ctx, &source_name, &dest_name)?;
+  if is_secret {
+    secret::follow_rename(ctx, &source_name, &dest_name)?;
+  }
 
   // --- Output ---
   let actions = vec![ActionLog {

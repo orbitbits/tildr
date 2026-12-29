@@ -27,19 +27,42 @@ impl IgnoreMatcher {
     })
   }
 
-  /// Checks whether a path should be ignored.
+  /// Checks whether a repository path or a HOME-relative path is ignored.
   ///
-  /// IMPORTANT:
-  /// - Wait for the path relative to the repository (or convert it internally).
+  /// Patterns describe HOME paths, so `common/.config/app` is matched as
+  /// `.config/app`. Patterns that name the storage path itself also work.
   pub fn is_ignored(&self, path: &Path) -> bool {
-    let relative = match path.strip_prefix(&self.root) {
-      Ok(p) => p,
-      Err(_) => path,
-    };
+    let relative = path.strip_prefix(&self.root).unwrap_or(path);
+    let is_dir = path.is_dir();
+    let logical = logical_path(relative);
 
-    self
-      .matcher
-      .matched_path_or_any_parents(relative, path.is_dir())
-      .is_ignore()
+    let matches = [relative, logical]
+      .into_iter()
+      .filter(|candidate| !candidate.as_os_str().is_empty() && candidate.is_relative())
+      .map(|candidate| self.matcher.matched_path_or_any_parents(candidate, is_dir));
+
+    let mut ignored = false;
+    for matched in matches {
+      if matched.is_whitelist() {
+        return false;
+      }
+      ignored |= matched.is_ignore();
+    }
+    ignored
   }
+}
+
+/// Strip `common/` or `profiles/<name>/` from a repository-relative path.
+fn logical_path(relative: &Path) -> &Path {
+  if let Ok(logical) = relative.strip_prefix("common") {
+    return logical;
+  }
+
+  if let Ok(rest) = relative.strip_prefix("profiles") {
+    let mut components = rest.components();
+    components.next();
+    return components.as_path();
+  }
+
+  relative
 }

@@ -5,17 +5,21 @@ use std::path::PathBuf;
 use anyhow::{Result, bail};
 use tildr_core::context::Context;
 use tildr_fs::{
-  symlink::{create_symlink, is_symlink, is_symlink_to, is_symlink_within},
+  symlink::{create_symlink, is_symlink, is_symlink_to, is_symlink_within, reaches_through_parent},
   utils::remove_file_or_dir,
 };
 use tildr_ui::{
   output::{ActionLog, SummaryKind, print_actions, print_summary},
   warn,
 };
+use tildr_utils::ops::discard;
 
 use crate::{
   profile::Profiles,
-  utils::target::{ManagedEntryProfile, effective_entries, scan_all_entries_with_profile},
+  utils::{
+    local_state::LocalState,
+    target::{ManagedEntryProfile, effective_entries, scan_all_entries_with_profile},
+  },
 };
 
 pub struct ApplyArgs {
@@ -46,7 +50,14 @@ pub fn run(ctx: &Context, args: ApplyArgs) -> Result<()> {
       .into_iter()
       .map(|entry| (entry.filepath.clone(), entry))
       .collect();
-  let files: BTreeSet<PathBuf> = by_filepath.keys().cloned().collect();
+  let mut state = LocalState::load(ctx)?;
+  // Links whose source left the repository are handled like inactive ones.
+  let files: BTreeSet<PathBuf> = by_filepath
+    .keys()
+    .cloned()
+    .chain(state.orphans(ctx))
+    .collect();
+  let mut linked = BTreeSet::new();
 
   let mut actions = Vec::new();
   let mut created = 0;
@@ -93,8 +104,9 @@ pub fn run(ctx: &Context, args: ApplyArgs) -> Result<()> {
     let is_link = is_symlink(&home);
 
     // --- Case 1: Correct symlink ---
-    if is_link && is_symlink_to(&home, repo) {
+    if (is_link && is_symlink_to(&home, repo)) || reaches_through_parent(&home, repo) {
       up_to_date += 1;
+      linked.insert(file.clone());
 
       if args.verbose && !args.quiet {
         actions.push(ActionLog {
@@ -169,7 +181,7 @@ pub fn run(ctx: &Context, args: ApplyArgs) -> Result<()> {
 
     // --- Apply changes ---
     if needs_removal {
-      remove_file_or_dir(&home)?;
+      discard(&home)?;
     }
 
     if let Some(parent) = home.parent() {
@@ -177,6 +189,7 @@ pub fn run(ctx: &Context, args: ApplyArgs) -> Result<()> {
     }
 
     create_symlink(repo, &home)?;
+    linked.insert(file.clone());
 
     actions.push(ActionLog {
       action: action_str.to_string(),
@@ -187,6 +200,13 @@ pub fn run(ctx: &Context, args: ApplyArgs) -> Result<()> {
       updated += 1;
     } else {
       created += 1;
+    }
+  }
+
+  if !args.check && !args.dry_run && state.links != linked {
+    state.links = linked;
+    if let Err(err) = state.save(ctx) {
+      warn(&format!("Could not record the created links: {err:#}"));
     }
   }
 

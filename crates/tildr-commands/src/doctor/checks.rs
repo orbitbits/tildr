@@ -1,14 +1,15 @@
 use anyhow::Result;
 use std::fs::File;
 use tildr_core::config::Config;
-use tildr_fs::symlink::{is_symlink, is_symlink_to};
+use tildr_crypto::{BundleState, EncryptManifest, GpgIntegration};
+use tildr_fs::symlink::{is_symlink, is_symlink_to, reaches_through_parent};
 use tildr_git::{GitIntegration, GitStatusIssueKind};
 use tildr_utils::fs::format_size;
 
 use super::output::compact_issue_summary;
 use super::utils::{check_repo_permissions, repo_size};
 use super::{CheckReport, Doctor, DoctorCheck};
-use crate::profile::Profiles;
+use crate::{profile::Profiles, utils::local_state::LocalState};
 
 pub(super) struct RepositoryCheck;
 
@@ -39,6 +40,10 @@ pub(super) struct GitCheck;
 impl DoctorCheck for GitCheck {
   fn run(&self, doctor: &Doctor<'_>) -> Result<CheckReport> {
     let git = GitIntegration::new(doctor.ctx.repo_path.clone());
+
+    if doctor.ctx.config.git.enable == Some(false) {
+      return Ok(CheckReport::ok("Git").with_extra("disabled in config"));
+    }
 
     if !git.is_git_repo() {
       return Ok(CheckReport::fail("Git", 1));
@@ -153,6 +158,7 @@ impl DoctorCheck for SymlinkCheck {
     let mut issues = 0usize;
     let mut broken_links = 0usize;
     let mut missing_links = 0usize;
+    let mut conflicts = 0usize;
 
     for entry in entries {
       let home_link = doctor.ctx.home_path.join(&entry.relative);
@@ -167,8 +173,14 @@ impl DoctorCheck for SymlinkCheck {
       } else if !home_link.exists() {
         issues += 1;
         missing_links += 1;
+      } else if !reaches_through_parent(&home_link, &expected) {
+        issues += 1;
+        conflicts += 1;
       }
     }
+
+    let orphans = LocalState::load(doctor.ctx)?.orphans(doctor.ctx).len();
+    issues += orphans;
 
     let mut report = CheckReport::from_issues("Symlinks", issues);
 
@@ -177,10 +189,46 @@ impl DoctorCheck for SymlinkCheck {
         .with_extra(compact_issue_summary(&[
           (broken_links, "Broken symlink"),
           (missing_links, "Missing link"),
+          (conflicts, "Not a symlink"),
+          (orphans, "Orphaned link"),
         ]))
         .with_hint("tildr status");
     }
 
     Ok(report)
+  }
+}
+
+pub(super) struct SecretsCheck;
+
+impl DoctorCheck for SecretsCheck {
+  fn run(&self, doctor: &Doctor<'_>) -> Result<CheckReport> {
+    if !doctor.repo_exists() {
+      return Ok(CheckReport::ok("Secrets"));
+    }
+
+    let gpg = GpgIntegration::new(&doctor.ctx.repo_path);
+    if !gpg.plaintext_leftovers().is_empty() {
+      return Ok(
+        CheckReport::fail("Secrets", 1)
+          .with_extra("unencrypted archive left in .tildr/")
+          .with_hint("tildr secret encrypt"),
+      );
+    }
+
+    let entries = EncryptManifest::new(&doctor.ctx.repo_path).entries()?;
+    if entries.is_empty() {
+      return Ok(CheckReport::ok("Secrets"));
+    }
+
+    Ok(match gpg.bundle_state(&entries, &doctor.ctx.home_path)? {
+      BundleState::Current => CheckReport::ok("Secrets"),
+      BundleState::Stale => CheckReport::fail("Secrets", 1)
+        .with_extra("encrypted bundle is outdated")
+        .with_hint("tildr secret encrypt"),
+      BundleState::Incomplete(missing) => CheckReport::fail("Secrets", missing.len())
+        .with_extra(format!("{} not in HOME", missing.len()))
+        .with_hint("tildr secret decrypt"),
+    })
   }
 }

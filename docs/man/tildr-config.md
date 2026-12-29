@@ -264,11 +264,11 @@ exclude them explicitly.
 **NO_COLOR**
 :   When set, disables all colored output regardless of `core.color` config.
 
-**EDITOR**
-:   Editor used by `tildr edit`. Falls back to `$VISUAL`, then `nano`.
-
 **VISUAL**
-:   Alternative editor used by `tildr edit` if `$EDITOR` is not set.
+:   Editor used by `tildr edit`. Checked first. The variable may include arguments, such as `code --wait`.
+
+**EDITOR**
+:   Editor used by `tildr edit` if `$VISUAL` is not set. Falls back to `nano`.
 
 **PAGER**
 :   Pager used by `tildr cat --less` and `tildr status --less`. Falls back to `less -RFX`.
@@ -279,7 +279,7 @@ exclude them explicitly.
 :   User configuration file.
 
 **~/.dotfiles/.tildr/**
-:   Internal Tildr directory containing encrypted-items, encrypted.gpg, groups.json, and profiles.json.
+:   Internal Tildr directory containing encrypted-items, encrypted.gpg, groups.json, profiles.json, and local.json (this machine's active profile, not committed).
 
 **~/.dotfiles/.tildrignore**
 :   User-defined ignore patterns.

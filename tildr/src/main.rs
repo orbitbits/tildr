@@ -5,6 +5,7 @@ use anyhow::Result;
 
 /// MAIN
 fn main() -> Result<()> {
+  exit_quietly_on_closed_pipe();
   disable_color_if_needed();
 
   let command = tildr_cli::parse();
@@ -25,3 +26,22 @@ fn disable_color_if_needed() {
     }
   }
 }
+
+/// `tildr list | head` closes the pipe early. Rust ignores SIGPIPE, so the next
+/// write would panic; restore the default and end like other command-line tools.
+/// A terminal keeps the Rust behavior, because the pager handles its own pipe.
+#[cfg(unix)]
+fn exit_quietly_on_closed_pipe() {
+  use std::io::IsTerminal;
+
+  if !std::io::stdout().is_terminal() {
+    // SAFETY: called at startup, before any thread exists, with a valid signal
+    // and the default disposition.
+    unsafe {
+      libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+  }
+}
+
+#[cfg(not(unix))]
+fn exit_quietly_on_closed_pipe() {}

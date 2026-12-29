@@ -7,124 +7,6 @@ use tildr_git::{GitIntegration, detect_git_available};
 use tildr_ui::{color::Colorize, info, success, warn};
 use tildr_utils::traits::Capitalize;
 
-// ==========================================================
-// TODO(link-strategy): Future support for multiple link strategies
-// ==========================================================
-//
-// Currently Tildr only supports "symlink" strategy.
-// In the future we may support:
-//   - "symlink"  → default, lightweight, Unix-native
-//   - "copy"     → safer, portable, no broken links
-//   - (maybe) "hardlink"
-//
-// ----------------------------------------------------------
-// DESIGN DECISION
-// ----------------------------------------------------------
-//
-// The chosen strategy MUST be IMMUTABLE after repository initialization.
-//
-// Why:
-// - Mixing strategies causes undefined state:
-//   - Some files as symlink, others as copy
-//   - Difficult to detect real source of truth
-//   - Breaks `apply`, `rm`, `status` logic
-//
-// Therefore:
-//
-// Changing link.strategy is NOT supported
-// User must reinitialize the repo if they want a different strategy
-//
-// UX:
-//
-//   "Changing link strategy is not supported.
-//    Please run `tildr init --force` to reinitialize the repository."
-//
-// ----------------------------------------------------------
-// META FILE (.tildr/meta.toml)
-// ----------------------------------------------------------
-//
-// We must persist repository-level metadata in:
-//
-//   <repo>/.tildr/meta.toml
-//
-// This file defines how the repo was created.
-//
-// Example:
-//
-// [meta]
-// version = 1
-// created_at = "2026-05-02T12:00:00Z"
-//
-// [link]
-// strategy = "symlink"
-//
-// ----------------------------------------------------------
-// VALIDATION RULES (IMPORTANT)
-// ----------------------------------------------------------
-//
-// On Context::load():
-//
-// 1. Load user config (~/.config/tildr/config.toml)
-// 2. Load repo meta (.tildr/meta.toml)
-//
-// 3. Validate:
-//
-//    if config.link.strategy != meta.link.strategy {
-//        ERROR:
-//        "Link strategy mismatch.
-//         Repo was initialized with 'symlink' but config is 'copy'.
-//         Changing strategy is not supported."
-//    }
-//
-// ----------------------------------------------------------
-// INIT BEHAVIOR
-// ----------------------------------------------------------
-//
-// On `tildr init`:
-//
-// - Create .tildr/meta.toml if not exists
-// - Persist:
-//
-//     meta.version = 1
-//     link.strategy = config.link.strategy
-//
-// ----------------------------------------------------------
-// FUTURE MIGRATION (versioning ready)
-// ----------------------------------------------------------
-//
-// When meta.version changes:
-//
-// - Implement migration layer:
-//
-//     match meta.version {
-//         1 => OK,
-//         _ => attempt migration or fail with instruction
-//     }
-//
-// ----------------------------------------------------------
-// IMPLEMENTATION NOTES
-// ----------------------------------------------------------
-//
-// - Create struct:
-//
-//     struct RepoMeta {
-//         version: u32,
-//         link: LinkMeta,
-//     }
-//
-//     struct LinkMeta {
-//         strategy: String,
-//     }
-//
-// - Always read BEFORE any operation (add/apply/rm)
-//
-// - Never silently fallback
-// - Always fail explicitly
-//
-// ----------------------------------------------------------
-// END TODO
-// ==========================================================
-
 pub struct InitArgs {
   pub repo: Option<String>,
   pub no_git: bool,
@@ -144,8 +26,8 @@ pub fn run(args: InitArgs) -> Result<()> {
         std::env::current_dir()?.join(expanded)
       }
     }
-    // If I don't use the --repo flag, the repository path will automatically be ~/.dotfiles.
-    None => home.clone().join(".dotfiles"),
+    // Without --repo, keep the configured repository (~/.dotfiles by default).
+    None => Config::load()?.repo_path(),
   };
 
   if repo_path == home {

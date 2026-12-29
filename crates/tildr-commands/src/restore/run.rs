@@ -13,7 +13,7 @@ use tildr_repo::ManagedEntry;
 use tildr_ui::output::{SummaryKind, print_actions, print_summary};
 
 use tildr_utils::confirm::confirm;
-use tildr_utils::ops::{ManagedPathOp, cleanup_empty_ancestors};
+use tildr_utils::ops::{HomeState, ManagedPathOp, cleanup_empty_ancestors};
 
 pub fn run(ctx: &Context, targets: Vec<String>, args: RestoreArgs) -> Result<()> {
   if args.all {
@@ -46,11 +46,11 @@ fn run_all(ctx: &Context, args: RestoreArgs) -> Result<()> {
   }
 
   confirm(
-    args.force,
+    args.force || args.dry_run,
     "Restore (restore to HOME) all files from the repository recursively? [y/N]:",
   )?;
 
-  let (restore, skipped, actions) = execute_restore_entries(ctx, entries, args.dry_run)?;
+  let (restore, skipped, actions) = execute_restore_entries(ctx, entries, &args)?;
 
   print_actions(&actions, args.quiet);
   print_summary(
@@ -70,7 +70,7 @@ fn run_entries(
   args: &RestoreArgs,
   commit_target: &str,
 ) -> Result<()> {
-  let (restore, skipped, actions) = execute_restore_entries(ctx, entries, args.dry_run)?;
+  let (restore, skipped, actions) = execute_restore_entries(ctx, entries, args)?;
 
   print_actions(&actions, args.quiet);
   print_summary(
@@ -87,22 +87,55 @@ fn run_entries(
 fn execute_restore_entries(
   ctx: &Context,
   entries: Vec<tildr_repo::ManagedEntry>,
-  dry_run: bool,
+  args: &RestoreArgs,
 ) -> Result<(usize, usize, Vec<tildr_ui::output::ActionLog>)> {
-  execute_entries(entries, dry_run, "Restored", "Would restore", |entry| {
-    let home_path = ctx.home_path.join(&entry.relative);
-    let repo_relative = entry.repo_path.strip_prefix(&ctx.repo_path)?.to_path_buf();
+  if !args.force {
+    reject_conflicts(ctx, &entries)?;
+  }
 
-    if !entry.repo_path.exists() {
-      return Ok(false);
-    }
+  execute_entries(
+    entries,
+    args.dry_run,
+    "Restored",
+    "Would restore",
+    |entry| {
+      let home_path = ctx.home_path.join(&entry.relative);
+      let repo_relative = entry.repo_path.strip_prefix(&ctx.repo_path)?.to_path_buf();
 
-    ManagedPathOp::new(&home_path, &entry.repo_path, &entry.relative).restore()?;
+      if !entry.repo_path.exists() {
+        return Ok(false);
+      }
 
-    cleanup_empty_ancestors(&ctx.repo_path, &repo_relative);
+      ManagedPathOp::new(&home_path, &entry.repo_path, &ctx.repo_path).restore(args.force)?;
 
-    Ok(true)
-  })
+      cleanup_empty_ancestors(&ctx.repo_path, &repo_relative);
+
+      Ok(true)
+    },
+  )
+}
+
+/// Stop before moving anything when a HOME path holds something else.
+fn reject_conflicts(ctx: &Context, entries: &[ManagedEntry]) -> Result<()> {
+  let conflicts: Vec<String> = entries
+    .iter()
+    .filter(|entry| {
+      let home_path = ctx.home_path.join(&entry.relative);
+      matches!(
+        ManagedPathOp::new(&home_path, &entry.repo_path, &ctx.repo_path).home_state(),
+        HomeState::Unmanaged | HomeState::LinkedToOther
+      )
+    })
+    .map(|entry| format!("  ~/{}", entry.relative.display()))
+    .collect();
+
+  if !conflicts.is_empty() {
+    bail!(
+      "These HOME paths are not linked to the files being restored:\n{}\nNothing was changed. Use --force to replace them; existing files go to the trash.",
+      conflicts.join("\n")
+    );
+  }
+  Ok(())
 }
 
 fn collect_entries(
@@ -111,7 +144,7 @@ fn collect_entries(
 ) -> Result<Vec<ManagedEntry>> {
   collect_resolved_entries(resolved_targets, |input| {
     confirm(
-      args.force,
+      args.force || args.dry_run,
       &format!("Restore (restore to HOME) all managed files under {input}/? [y/N]:"),
     )
   })

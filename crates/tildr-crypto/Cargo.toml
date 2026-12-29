@@ -13,3 +13,4 @@ description = "GPG detection, encryption manifests, and secret helpers for Tildr
 [dependencies]
 anyhow = { workspace = true }
 tildr-utils = { workspace = true }
+tildr-fs = { workspace = true }

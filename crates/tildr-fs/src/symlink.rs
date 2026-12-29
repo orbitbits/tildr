@@ -55,6 +55,17 @@ pub fn is_symlink_to(path: &Path, target: &Path) -> bool {
   paths_match(&absolute_link_target, target)
 }
 
+/// Whether `path` is not a symlink itself but reaches `target` through a
+/// symlinked parent directory. Replacing or moving `path` would then act on
+/// `target`.
+pub fn reaches_through_parent(path: &Path, target: &Path) -> bool {
+  !is_symlink(path)
+    && matches!(
+      (path.canonicalize(), target.canonicalize()),
+      (Ok(path), Ok(target)) if path == target
+    )
+}
+
 fn paths_match(left: &Path, right: &Path) -> bool {
   if left == right {
     return true;

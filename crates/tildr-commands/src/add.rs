@@ -1,5 +1,6 @@
 use anyhow::{Result, bail};
 use std::{
+  collections::BTreeSet,
   fs,
   path::{Path, PathBuf},
 };
@@ -85,20 +86,23 @@ pub fn run(ctx: &Context, args: AddArgs) -> Result<()> {
   let targets = resolve_add_targets(ctx, &resolved_paths)?;
   let ignore = IgnoreMatcher::from_repo(&ctx.repo_path)?;
 
+  let files = collect_files(ctx, &targets, &ignore)?;
+  if !args.force {
+    reject_existing_sources(ctx, &files, &profile_name)?;
+  }
+
   let mut actions = Vec::new();
   let mut added = 0;
   let mut skipped = 0;
 
-  for target in &targets {
-    let outcome = if target.source.is_dir() {
-      run_dir(ctx, &target.source, &ignore, &args, &profile_name)?
+  for file in &files {
+    let (did_add, action) = process_add_file(ctx, file, &args, &profile_name)?;
+    if did_add {
+      added += 1;
     } else {
-      run_file(ctx, &target.source, &ignore, &args, &profile_name)?
-    };
-
-    actions.extend(outcome.actions);
-    added += outcome.added;
-    skipped += outcome.skipped;
+      skipped += 1;
+    }
+    actions.extend(action);
   }
 
   print_actions(&actions, args.quiet);
@@ -131,74 +135,64 @@ pub fn run(ctx: &Context, args: AddArgs) -> Result<()> {
   Ok(())
 }
 
-fn run_file(
+/// Expand the targets into the files to add, without duplicates.
+fn collect_files(
   ctx: &Context,
-  source: &Path,
+  targets: &[AddTarget],
   ignore: &IgnoreMatcher,
-  args: &AddArgs,
-  profile_name: &str,
-) -> Result<AddOutcome> {
-  let (did_add, action) = process_add_file(ctx, source, ignore, args, profile_name)?;
-  let mut actions = Vec::new();
+) -> Result<BTreeSet<PathBuf>> {
+  let mut files = BTreeSet::new();
 
-  if let Some(action) = action {
-    actions.push(action);
+  for target in targets {
+    if !target.source.is_dir() {
+      if !ignore.is_ignored(&target.relative) {
+        files.insert(target.source.clone());
+      }
+      continue;
+    }
+
+    for entry in WalkDir::new(&target.source)
+      .into_iter()
+      .filter_map(|entry| entry.ok())
+      .filter(|entry| entry.file_type().is_file())
+    {
+      if !ignore.is_ignored(&to_relative(ctx, entry.path())?) {
+        files.insert(entry.into_path());
+      }
+    }
   }
-
-  Ok(AddOutcome {
-    added: usize::from(did_add),
-    skipped: usize::from(!did_add),
-    actions,
-  })
+  Ok(files)
 }
 
-fn run_dir(
+/// Stop before moving anything when a file already has a source in the profile.
+fn reject_existing_sources(
   ctx: &Context,
-  root: &Path,
-  ignore: &IgnoreMatcher,
-  args: &AddArgs,
+  files: &BTreeSet<PathBuf>,
   profile_name: &str,
-) -> Result<AddOutcome> {
-  let mut outcome = AddOutcome::default();
-  let mut added = 0;
-  let mut skipped = 0;
+) -> Result<()> {
+  let profile_root = profile_dir(&ctx.repo_path, profile_name);
+  let mut conflicts = Vec::new();
 
-  for entry in WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
-    let source = entry.path();
-
+  for source in files {
     let relative = to_relative(ctx, source)?;
-
-    if ignore.is_ignored(&relative) {
-      continue;
-    }
-
-    if !entry.file_type().is_file() {
-      continue;
-    }
-
-    let (did_add, action) = process_add_file(ctx, source, ignore, args, profile_name)?;
-
-    if did_add {
-      added += 1;
-    } else {
-      skipped += 1;
-    }
-
-    if let Some(a) = action {
-      outcome.actions.push(a);
+    let target = profile_root.join(&relative);
+    if target.symlink_metadata().is_ok() && !is_symlink_to(source, &target) {
+      conflicts.push(relative.display().to_string());
     }
   }
 
-  outcome.added = added;
-  outcome.skipped = skipped;
-
-  Ok(outcome)
+  if !conflicts.is_empty() {
+    bail!(
+      "File already exists in profile '{profile_name}': {}. Nothing was changed. Use --force to replace it.",
+      conflicts.join(", ")
+    );
+  }
+  Ok(())
 }
 
 fn process_add_file(
   ctx: &Context,
   source: &Path,
-  ignore: &IgnoreMatcher,
   args: &AddArgs,
   profile_name: &str,
 ) -> Result<(bool, Option<ActionLog>)> {
@@ -206,11 +200,6 @@ fn process_add_file(
   let target = profile_dir(&ctx.repo_path, profile_name).join(&relative);
   let target_exists = target.symlink_metadata().is_ok();
   let already_linked = is_symlink(source) && is_symlink_to(source, &target);
-
-  // --- IGNORE ---
-  if ignore.is_ignored(&relative) {
-    return Ok((false, None));
-  }
 
   // --- ALREADY LINKED (non-nolink) ---
   if !args.nolink && already_linked {
@@ -235,14 +224,6 @@ fn process_add_file(
     ));
   }
 
-  if target_exists && !args.force {
-    bail!(
-      "File already exists in profile '{}': {}. Use --force to replace it.",
-      profile_name,
-      relative.display()
-    );
-  }
-
   // --- DRY RUN ---
   if args.dry_run {
     let action = if args.nolink {
@@ -264,7 +245,8 @@ fn process_add_file(
     fs::create_dir_all(parent)?;
   }
 
-  if target_exists {
+  // A regular file is replaced by the move itself.
+  if target_exists && !target.symlink_metadata()?.is_file() {
     remove_file_or_dir(&target)?;
   }
 
@@ -310,13 +292,6 @@ fn to_relative(ctx: &Context, path: &Path) -> Result<PathBuf> {
   Ok(path.strip_prefix(&ctx.home_path)?.to_path_buf())
 }
 
-#[derive(Default)]
-struct AddOutcome {
-  added: usize,
-  skipped: usize,
-  actions: Vec<ActionLog>,
-}
-
 struct AddTarget {
   source: PathBuf,
   relative: PathBuf,
@@ -336,6 +311,8 @@ fn resolve_add_targets(ctx: &Context, paths: &[String]) -> Result<Vec<AddTarget>
       bail!("Unsupported path type: {}", source.display());
     }
 
+    reject_repository_paths(ctx, &source)?;
+
     targets.push(AddTarget {
       relative: to_relative(ctx, &source)?,
       source,
@@ -343,6 +320,37 @@ fn resolve_add_targets(ctx: &Context, paths: &[String]) -> Result<Vec<AddTarget>
   }
 
   Ok(targets)
+}
+
+/// Adding the repository, something inside it, or a directory that contains it
+/// would move the repository into itself.
+fn reject_repository_paths(ctx: &Context, source: &Path) -> Result<()> {
+  if source == ctx.home_path {
+    bail!("Cannot add the HOME directory itself. Choose files or directories inside it.");
+  }
+
+  let repo = ctx
+    .repo_path
+    .canonicalize()
+    .unwrap_or_else(|_| ctx.repo_path.clone());
+  // A managed file is a symlink into the repository, so only its directory counts.
+  let location = if source.is_dir() {
+    source.canonicalize()?
+  } else {
+    let parent = source.parent().unwrap_or(source).canonicalize()?;
+    parent.join(source.file_name().unwrap_or_default())
+  };
+
+  if location.starts_with(&repo) {
+    bail!("Already inside the Tildr repository: {}", source.display());
+  }
+  if repo.starts_with(&location) {
+    bail!(
+      "{} contains the Tildr repository. Add its files or subdirectories instead.",
+      source.display()
+    );
+  }
+  Ok(())
 }
 
 fn commit_label(targets: &[AddTarget]) -> String {

@@ -84,6 +84,12 @@ pub enum CliProfileMode {
   Delete {
     /// Profile name
     name: String,
+    /// Show what would be done without making changes
+    #[arg(short = 'n', short_alias = 'd', long)]
+    dry_run: bool,
+    /// Delete variants that differ from the no-profile files without asking
+    #[arg(short, long)]
+    force: bool,
   },
   /// Rename a profile
   Rename {
@@ -139,7 +145,7 @@ EXAMPLES:
   )]
   Migrate {
     /// Show what would be done without making changes
-    #[arg(short, long)]
+    #[arg(short = 'n', short_alias = 'd', long)]
     dry_run: bool,
   },
 }

@@ -16,7 +16,7 @@ use crate::utils::{
   target::{ResolvedTarget, collect_resolved_entries, resolve_targets, scan_effective_entries},
 };
 use tildr_utils::confirm::confirm;
-use tildr_utils::ops::{ManagedPathOp, cleanup_empty_ancestors};
+use tildr_utils::ops::{ManagedPathOp, UnlinkScope, cleanup_empty_ancestors};
 
 pub fn run(ctx: &Context, targets: Vec<String>, all: bool, args: UnlinkArgs) -> Result<()> {
   if all {
@@ -53,7 +53,7 @@ fn run_all(ctx: &Context, args: UnlinkArgs) -> Result<()> {
   }
 
   confirm(
-    args.force,
+    args.force || args.dry_run,
     "Unlink (remove symlinks only) all files from the repository recursively? [y/N]:",
   )?;
 
@@ -90,9 +90,21 @@ fn unlink_entry(ctx: &Context, entry: &ManagedEntry, args: &UnlinkArgs) -> Resul
     return Ok(false);
   }
 
-  if ManagedPathOp::new(&home_path, &entry.repo_path, &entry.relative).unlink()? {
+  let scope = if args.profile.is_some() {
+    UnlinkScope::ExactFile
+  } else {
+    UnlinkScope::Repository
+  };
+  if ManagedPathOp::new(&home_path, &entry.repo_path, &ctx.repo_path).unlink(scope)? {
     cleanup_empty_ancestors(&ctx.home_path, &entry.relative);
     return Ok(true);
+  }
+
+  if !args.quiet {
+    warn(&format!(
+      "{} points elsewhere and was kept",
+      entry.relative.display()
+    ));
   }
 
   Ok(false)
@@ -104,7 +116,7 @@ fn collect_entries(
 ) -> Result<Vec<ManagedEntry>> {
   collect_resolved_entries(resolved_targets, |input| {
     confirm(
-      args.force,
+      args.force || args.dry_run,
       &format!("Unlink (remove symlinks only) all managed files under {input}/? [y/N]:"),
     )
   })

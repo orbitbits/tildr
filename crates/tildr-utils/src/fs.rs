@@ -7,6 +7,8 @@ use std::{
   path::{Path, PathBuf},
 };
 
+use tildr_fs::utils::{staging_path, write_atomic};
+
 #[cfg(target_os = "linux")]
 use std::process::{Command, Stdio};
 
@@ -37,6 +39,38 @@ pub fn tildr_dir(repo_path: &Path) -> PathBuf {
   let dir = repo_path.join(TILDR_DIR);
   let _ = std::fs::create_dir_all(&dir);
   dir
+}
+
+/// Files under `.tildr/` that belong to this machine and must never be committed.
+const LOCAL_FILES: &[&str] = &[".gitignore", "local.json", "*.tar", "*.tmp"];
+
+/// Keep machine-local files of `.tildr/` out of Git. The ignore file lists
+/// itself, so creating it does not dirty the repository.
+pub fn ensure_local_files_ignored(repo_path: &Path) -> Result<()> {
+  let path = tildr_dir(repo_path).join(".gitignore");
+  let mut content = match fs::read_to_string(&path) {
+    Ok(content) => content,
+    Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
+    Err(err) => return Err(err.into()),
+  };
+
+  let missing: Vec<&str> = LOCAL_FILES
+    .iter()
+    .copied()
+    .filter(|pattern| !content.lines().any(|line| line.trim() == *pattern))
+    .collect();
+  if missing.is_empty() {
+    return Ok(());
+  }
+
+  if !content.is_empty() && !content.ends_with('\n') {
+    content.push('\n');
+  }
+  for pattern in missing {
+    content.push_str(pattern);
+    content.push('\n');
+  }
+  write_atomic(&path, content)
 }
 
 pub fn should_ignore(path: &Path) -> bool {
@@ -95,13 +129,19 @@ pub fn short_id(path: &str) -> String {
   format!("{:x}", hasher.finish())[0..4].to_string()
 }
 
+/// Move a file, replacing `dst`, also across filesystems.
 pub fn move_file(src: &Path, dst: &Path) -> io::Result<()> {
   match fs::rename(src, dst) {
     Ok(_) => Ok(()),
     Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-      fs::copy(src, dst)?;
-      fs::remove_file(src)?;
-      Ok(())
+      // Stage beside the destination so it is only replaced by a complete copy.
+      let staging = staging_path(dst);
+      let moved = fs::copy(src, &staging).and_then(|_| fs::rename(&staging, dst));
+      if let Err(err) = moved {
+        let _ = fs::remove_file(&staging);
+        return Err(err);
+      }
+      fs::remove_file(src)
     }
     Err(e) => Err(e),
   }

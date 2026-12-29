@@ -1,20 +1,25 @@
 use super::DelArgs;
+use crate::group;
 use crate::utils::{
   auto_commit::auto_commit_dry_run,
   executor::execute_entries,
+  relink::link_remaining_variants,
   target::{ResolvedTarget, resolve_target, scan_all_entries},
 };
 use anyhow::{Result, bail};
+use std::{collections::HashSet, path::PathBuf};
 use tildr_core::{
   constants::APP_NAME,
   context::Context,
   pick::{self, PickMode},
 };
+use tildr_crypto::EncryptManifest;
 use tildr_repo::ManagedEntry;
 use tildr_ui::{
   color::Colorize,
   icons,
   output::{SummaryKind, print_actions, print_summary},
+  warn,
 };
 
 use tildr_utils::confirm::confirm;
@@ -57,7 +62,7 @@ fn run_all(ctx: &Context, args: DelArgs) -> Result<()> {
   }
 
   confirm(
-    args.force,
+    args.force || args.dry_run,
     "DELETE all files from the repository recursively (dangerous)? [y/N]:",
   )?;
 
@@ -94,7 +99,7 @@ fn run_file(ctx: &Context, entry: ManagedEntry, args: &DelArgs) -> Result<()> {
 
 fn run_dir(ctx: &Context, input: &str, entries: Vec<ManagedEntry>, args: &DelArgs) -> Result<()> {
   confirm(
-    args.force,
+    args.force || args.dry_run,
     &format!("DELETE all managed files under {input}/? [y/N]:"),
   )?;
 
@@ -128,7 +133,9 @@ fn execute_delete_entries(
   let mode = DeletionMode::from(purge);
   let labels = labels_choice(mode.label());
 
-  execute_entries(entries, dry_run, &labels[0], &labels[1], |entry| {
+  let targets: Vec<PathBuf> = entries.iter().map(|entry| entry.relative.clone()).collect();
+  let mut unlinked = Vec::new();
+  let result = execute_entries(entries, dry_run, &labels[0], &labels[1], |entry| {
     let home_path = ctx.home_path.join(&entry.relative);
     let repo_relative = entry.repo_path.strip_prefix(&ctx.repo_path)?.to_path_buf();
 
@@ -136,9 +143,41 @@ fn execute_delete_entries(
       return Ok(false);
     }
 
-    ManagedPathOp::new(&home_path, &entry.repo_path, &entry.relative).delete(mode)?;
+    if ManagedPathOp::new(&home_path, &entry.repo_path, &ctx.repo_path).delete(mode)? {
+      unlinked.push(entry.relative.clone());
+    }
     cleanup_empty_ancestors(&ctx.repo_path, &repo_relative);
 
     Ok(true)
-  })
+  })?;
+
+  if !dry_run {
+    link_remaining_variants(ctx, unlinked.iter().map(PathBuf::as_path))?;
+    forget_deleted_files(ctx, &targets)?;
+  }
+  Ok(result)
+}
+
+/// Drop files without any remaining variant from the groups, and point out the
+/// ones whose content is still in the encrypted bundle.
+fn forget_deleted_files(ctx: &Context, targets: &[PathBuf]) -> Result<()> {
+  let remaining: HashSet<PathBuf> = scan_all_entries(ctx)?
+    .into_iter()
+    .map(|entry| entry.relative)
+    .collect();
+  let gone: Vec<String> = targets
+    .iter()
+    .filter(|relative| !remaining.contains(*relative))
+    .map(|relative| relative.display().to_string())
+    .collect();
+
+  group::forget_files(ctx, &gone)?;
+
+  let secrets = EncryptManifest::new(&ctx.repo_path).entries()?;
+  for file in gone.iter().filter(|file| secrets.contains(file)) {
+    warn(&format!(
+      "{file} is still in the encrypted bundle. Run `{APP_NAME} secret rm {file}` to remove it."
+    ));
+  }
+  Ok(())
 }

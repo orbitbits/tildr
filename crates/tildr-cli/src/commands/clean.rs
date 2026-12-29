@@ -11,7 +11,7 @@ EXAMPLES:
 )]
 pub struct Command {
   /// Show what would be removed without deleting directories
-  #[arg(short, long)]
+  #[arg(short = 'n', short_alias = 'd', long)]
   pub dry_run: bool,
 
   /// Suppress per-directory output

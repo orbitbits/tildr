@@ -90,6 +90,7 @@ tildr init --force
 - Initializes a Git repository only when Git is available and `--no-git` is not used
 - Refuses `$HOME` itself as the repository root
 - Refuses repositories outside `$HOME`
+- Without `--repo`, keeps the repository already set in the configuration (`~/.dotfiles` by default)
 - If already initialized and `--force` is not passed, refreshes the saved Git availability state
 
 ## tildr import
@@ -97,15 +98,21 @@ tildr init --force
 Clone a remote dotfiles repository and apply it.
 
 ```sh
+tildr import <URL> [DEST]
 tildr import https://github.com/user/dotfiles
 tildr import https://github.com/user/dotfiles ~/.dotfiles
 tildr import https://github.com/user/dotfiles --force
 ```
 
-**Options:**
+**Arguments:**
 
-**-d**, **--dest** *\<PATH\>*
-:   Local destination path (default: `~/.dotfiles`).
+**URL**
+:   Git repository URL to clone.
+
+**DEST**
+:   Optional local destination path (default: `~/.dotfiles`).
+
+**Options:**
 
 **-f**, **--force**
 :   Overwrite existing `config.toml` if it points to a different repo.
@@ -148,7 +155,7 @@ tildr add .config/app01.json --nolink
 :   Add to repository without creating a symlink. The file is added to `.tildrignore` automatically.
 
 **-f**, **--force**
-:   Remove an existing repository target before moving the file.
+:   Replace an existing file of the target profile.
 
 **-q**, **--quiet**
 :   Suppress output.
@@ -156,9 +163,11 @@ tildr add .config/app01.json --nolink
 **Behavior:**
 
 - If no path is passed, Tildr opens a file picker to select a file from `$HOME`
+- Refuses `$HOME` itself, paths inside the repository, and a directory that contains the repository
+- Checks all paths before moving the first one, so a refusal changes nothing
 - Files are moved into the repository
 - Symlinks are created at the original home path
-- With `--nolink`, files are moved but no symlink is created and the file is added to `.tildrignore`
+- With `--nolink`, files are moved but no symlink is created, and an anchored, escaped pattern for that exact HOME path (for example `/.config/app01.json`) is added to `.tildrignore`
 - Directories are traversed recursively
 - Paths matched by `.tildrignore` are skipped
 - Already-correct symlinks are skipped silently
@@ -189,7 +198,7 @@ tildr apply --force --verbose
 :   Include unchanged or skipped entries in output.
 
 **-f**, **--force**
-:   Replace conflicting regular files or directories in `$HOME`.
+:   Replace conflicting regular files or directories in `$HOME`. They are moved to the trash.
 
 **-q**, **--quiet**
 :   Suppress output.
@@ -199,8 +208,10 @@ tildr apply --force --verbose
 - Creates missing symlinks for all files effective for the active profile
 - Repairs broken or incorrect symlinks automatically
 - Removes Tildr-owned symlinks for files that exist only in inactive profiles
+- Removes the symlinks Tildr created whose source left the repository
 - Skips regular files already present in `$HOME` unless `--force` is used
-- With `--check`, only validates symlinks and reports missing, broken, conflicting, or unexpected HOME links
+- With `--force`, replaced files and links are moved to the trash or removed; they are not deleted permanently
+- With `--check`, only validates symlinks and reports missing, broken, conflicting, or unexpected HOME links, including orphaned links whose source left the repository
 - Uses the repository as the source of truth
 - Does not modify repository content
 - Always idempotent — running multiple times produces the same result
@@ -234,7 +245,8 @@ tildr clean --quiet
 
 Checks whether files effective for the active profile are linked correctly.
 By default, **status** is a health check: it prints only problems and exits with
-a non-zero status when any problem is found.
+a non-zero status when any problem is found. Links that Tildr created whose source
+left the repository are reported as `broken_symlink` (profile `-` in JSON).
 
 ```sh
 tildr status
@@ -295,9 +307,11 @@ Shared files stored in `common/` are shown as `no profile` in human-readable tab
 **-l**, **--less**
 :   View the output in an interactive pager (uses `$PAGER` or `less -RFX`).
 
-**--json** remains exhaustive and prints all statuses for machine-readable use.
-**--counter** keeps the same summary counters and does not change the exit code.
-**--all** restores the full-table human output and does not change the exit code.
+**--json** prints every status as JSON for machine-readable use. It prints `[]` when
+there are no managed files, and it exits with a non-zero status when a problem is
+found, unless **--all** is also passed.
+**--counter** prints the summary counters and exits with status `0`.
+**--all** shows the full table and exits with status `0`, even when problems are found.
 
 **Status values:**
 
@@ -457,6 +471,7 @@ tildr git status
 - Uses the configured repository as both `--git-dir` and `--work-tree`
 - Prints a success message when the repository is clean
 - Prints an informational message plus the normal `git status` output when there are tracked or untracked changes
+- Fails with an error and a non-zero exit status when Git fails
 
 ## tildr cat
 
@@ -489,6 +504,8 @@ PAGER=bat tildr cat --less
 - If no target is passed, Tildr opens an interactive picker
 - The special target `config` resolves to the Tildr config file itself
 - Use `--profile <NAME>` to read a variant without switching the active profile
+- Binary files are written to the output unchanged
+- When the output goes to a pipe that is closed early, such as `tildr cat ~/.bashrc | head -n 1`, Tildr ends without an error
 - When `--less` is used, Tildr respects `$PAGER` and falls back to `less -RFX` on TTY output
 
 ## tildr edit
@@ -515,8 +532,10 @@ EDITOR=vim tildr edit .bashrc
 **Behavior:**
 
 - If no target is passed, Tildr opens an interactive picker
-- Editor resolution order: `$EDITOR`, then `$VISUAL`, then `nano`
+- Editor resolution order: `$VISUAL`, then `$EDITOR`, then `nano`
+- The variable may include arguments, such as `code --wait`
 - Edits are made directly in the repository file; the symlink in `$HOME` reflects the change immediately
+- If the content changed, the repository is auto-committed when `git.auto_commit = true`
 
 ## tildr unlink
 
@@ -545,7 +564,10 @@ tildr unlink --all
 
 **Behavior:**
 
-- Only symlinks in `$HOME` are removed
+- Only symlinks in `$HOME` that point into the repository are removed
+- Symlinks that point elsewhere, and regular files, are kept; Tildr prints a warning for them
+- Without `--profile`, a link to any variant in the repository is removed
+- With `--profile <NAME>`, only the link to that variant is removed
 - Repository files remain untouched
 - Directory targets are expanded recursively using active-profile variants with no-profile fallbacks
 - Use `--profile <NAME>` to operate recursively on a specific profile instead
@@ -580,7 +602,9 @@ tildr restore --all
 
 **Behavior:**
 
-- Removes the home symlink if present
+- Removes the HOME symlink that points to the repository file
+- Refuses to overwrite a HOME path that holds a regular file, a directory, or a symlink that is not the managed link. It checks all files before moving the first, and changes nothing when it refuses
+- With `--force`, replaces such paths: regular files and directories go to the trash, and other symlinks are removed
 - Moves the real file back from the repository into `$HOME`
 - Removes empty directories from the repository after restoration
 - Directory targets and `--all` select active-profile variants with no-profile fallbacks
@@ -619,8 +643,12 @@ tildr del .bashrc --purge
 
 **Behavior:**
 
-- Removes the symlink from `$HOME` if it exists
+- Removes the symlink from `$HOME` only when it points to the deleted file
 - Deletes the file from the repository
+- With `--profile <NAME>`, deletes that variant only
+- If another variant of the file remains, it is linked again in `$HOME`
+- Removes the file from its groups
+- Warns when the file is still a registered secret, and tells you to run `tildr secret rm`
 - Default mode tries to send files to the system trash
 - `--purge` permanently removes repository files without trash
 - Confirms before acting on a directory target unless `--force` is passed
@@ -654,6 +682,7 @@ tildr mv
 - Creates a new symlink at the new path in `$HOME`
 - Source and destination are logical `$HOME` paths; do not include `common/` or `profiles/<name>/`
 - Removes empty source directories left in profile storage
+- If the file is a registered secret, the registration and the encrypted bundle follow the new path
 - `.bak` is a valid managed suffix; use `.tildrignore` when backup files should be excluded
 - If the destination is a filename only (no directory), the original directory is preserved
 - If no arguments are passed, Tildr opens an interactive picker to select the source, then prompts for the new path
@@ -685,6 +714,7 @@ tildr exclude list
 
 - Creates `.tildrignore` if it does not exist
 - Patterns use gitignore-style matching semantics
+- Patterns match both the repository storage path (`common/.config/app`) and the logical HOME path (`.config/app`)
 - Patterns added here prevent files from being discovered by `list`, `status`, and `apply`
 - Does not remove existing symlinks — use `tildr unlink` for that
 
@@ -750,8 +780,11 @@ tildr backup --output ~/my-backup.tar.gz
 **Behavior:**
 
 - Creates a `.tar.gz` archive of the entire repository
-- Default output: `~/.dotfiles-backup-YYYY-MM-DD.tar.gz`
+- Default output: `~/.dotfiles-backup-YYYY-MM-DD-HHMMSS.tar.gz` in `$HOME`
+- The file is readable and writable only by its owner (mode `600`)
+- Refuses an output path inside the repository
 - Shows the backup file size after creation
+- Warns when the repository has registered secrets, because the backup is not encrypted
 - Requires `tar` to be installed on the system
 
 ## tildr suggest
@@ -797,13 +830,14 @@ chmod +x setup.sh
 **Options:**
 
 **--output** *\<FILE\>*
-:   Custom output file path. If omitted, prints to stdout.
+:   Custom output file path, written as an executable script (mode `755`). If omitted, prints to stdout.
 
 **Behavior:**
 
 - Generates a shell script that reproduces the entire Tildr setup on a new machine
 - Auto-detects the git remote URL for the clone step
-- Checks prerequisites (git, tildr, optionally gpg)
+- Checks prerequisites: tildr always, git only when Git operations are enabled, and gpg only when the encrypted bundle exists
+- Selects the active profile of this machine with `tildr profile set`, because the active profile is local to each machine
 - Preserves the configured repository location relative to `$HOME`
 - Clones the repository or creates it if it doesn't exist
 - Initializes or updates Tildr config to point at that exact destination
@@ -867,14 +901,14 @@ Groups store logical HOME-relative paths. Existing `groups.json` entries using l
 - `rename` preserves the group's file list and only changes the group name
 - When no `--files` is provided, `add` opens a file picker in the repository
 - `apply` creates symlinks in `$HOME` for all files in the group
-- `unlink` removes symlinks from `$HOME` for all files in the group
+- `unlink` removes only symlinks that point into the repository; other files are skipped and reported
 - Group operations work on files already managed by Tildr
 
 ## tildr profile
 
 Manages profile variants for machine-specific dotfiles. This is the main workflow for keeping one dotfiles repository while switching between machines, distributions, jobs, or personal setups.
 
-Files in `common/` are shared everywhere and are addressed as `no-profile` in profile commands. A named profile such as `linux`, `work`, or `laptop` can override any no-profile file. When you run `tildr profile set <name>`, Tildr stores that profile as active and immediately relinks `$HOME` so matching files point to `profiles/<name>/`, while everything else keeps pointing to `common/`.
+Files in `common/` are shared everywhere and are addressed as `no-profile` in profile commands. A named profile such as `linux`, `work`, or `laptop` can override any no-profile file. When you run `tildr profile set <name>`, Tildr stores that profile as active on this machine and immediately relinks `$HOME` so matching files point to `profiles/<name>/`, while everything else keeps pointing to `common/`. The active profile is stored per machine in `.tildr/local.json`, which Git ignores.
 
 ```sh
 tildr profile create work --description "Work environment"
@@ -886,6 +920,7 @@ tildr profile mv work --to no-profile                               # restore al
 tildr profile add work -f .bashrc --to personal                     # copy .bashrc between profiles
 tildr profile rename                                                # interactive rename
 tildr profile rename linux archlinux --description "Dotfiles Arch Linux"
+tildr profile del work --dry-run
 tildr profile del work
 tildr profile list
 tildr profile list --long
@@ -909,8 +944,8 @@ tildr profile migrate --dry-run
 **mv** *\<FROM\>* **\[-f** *\<FILES\>***\] --to** *\<TO\>*
 :   Move files between no-profile files (`no-profile`), profiles, or between profiles. Same as `add` but removes the source files. Without `-f`, moves all eligible files from source.
 
-**del** *\<NAME\>*
-:   Delete a profile entirely. Removes it from `profiles.json`, deletes the `profiles/<name>/` directory, and restores orphaned files to `common/`.
+**del** *\<NAME\> [-n] [-f]*
+:   Delete a profile entirely. Removes it from `profiles.json`, deletes the `profiles/<name>/` directory, and restores orphaned files to `common/`. Variants that differ from the no-profile files are moved to the trash after confirmation; `-f`, `--force` skips the confirmation. `-n`, `--dry-run` shows what would happen and changes nothing.
 
 **rename** *[\<FROM\>]* *[\<TO\>]* **[--description** *\<DESC\>***]**
 :   Rename a profile and optionally replace its description. Prompts for missing names and description in interactive mode. When `--description` is omitted in CLI mode, the existing description is preserved. If the profile is active, updates the active profile name.
@@ -938,10 +973,10 @@ Enter description:
 ```
 
 **set** *\<NAME\>*
-:   Set the active profile and relink `$HOME` immediately. Stores the profile name in `.tildr/profiles.json`. Only one profile can be active at a time. Setting a new profile replaces the previous one. Matching files point to `profiles/<name>/`; files without a profile variant keep using `common/`.
+:   Set the active profile and relink `$HOME` immediately. Stores the profile name in `.tildr/local.json`, for this machine only. Only one profile can be active at a time. Setting a new profile replaces the previous one. Matching files point to `profiles/<name>/`; files without a profile variant keep using `common/`.
 
 **unset**
-:   Unset the active profile and relink `$HOME` to no-profile files. Clears the `active` field in `.tildr/profiles.json`. After unsetting, all files resolve to their no-profile version when available.
+:   Unset the active profile and relink `$HOME` to no-profile files. Clears the active profile stored in `.tildr/local.json`. After unsetting, all files resolve to their no-profile version when available.
 
 **current**
 :   Show the currently active profile.
@@ -1033,7 +1068,9 @@ After:
 
 **Behavior:**
 
-- Profiles are stored in `.tildr/profiles.json` in the repository root
+- Profile definitions are stored in `.tildr/profiles.json` in the repository root
+- The active profile of each machine is stored in `.tildr/local.json`, which is never committed. Until a profile is chosen on a machine, the `active` value written by older versions in `profiles.json` is used
+- `profile del` asks before it deletes variants that differ from the no-profile files, unless `-f`/`--force` is used. Those variants are moved to the trash. Variants that exist only in the profile are copied to `common/` first
 - `no-profile` is the command argument for shared files stored in `common/`; `common` remains accepted for compatibility
 - Legacy repositories with `profiles/common/` are still supported as a fallback
 - `default` is only kept as a legacy compatibility fallback
@@ -1081,7 +1118,7 @@ tildr secret decrypt
 **Subcommands:**
 
 **add** *\<FILE\>*
-:   Registers a file as sensitive, adds its actual profile source path to `.gitignore`, removes that source from Git tracking if already tracked, and re-encrypts the full bundle.
+:   Registers a file as sensitive, re-encrypts the full bundle first, then adds its actual profile source path to `.gitignore` and removes that source from Git tracking if already tracked. When the file was tracked, earlier commits remain readable in the Git history; replace the secret if the repository was shared.
 
 **rm** *\<FILE\>*
 :   Unregisters a file from the manifest and re-encrypts the bundle without it. Accepts logical, `~`, `$HOME`, absolute HOME, and current-directory paths. If no files remain, the bundle is deleted. The original file in `$HOME` is not touched.
@@ -1092,8 +1129,10 @@ tildr secret decrypt
 **encrypt**
 :   Manually re-encrypts all registered files into the bundle using their current content from `$HOME`.
 
-**decrypt**
-:   Decrypts the bundle and restores all registered files to their original locations in `$HOME`.
+**decrypt** **\[-f\]**
+:   Decrypts the bundle and restores all registered files to their original locations in `$HOME`. Local files that differ from the bundle are listed, and Tildr asks before replacing them. `-f`, `--force` replaces them without asking. If you refuse, the local versions are kept and the other files are restored.
+
+**Upgrade note:** bundles written by Tildr 0.3.3 or older may hold only links for managed files, not their content. On a machine that still has the files, run `tildr secret encrypt` and then `tildr sync`.
 
 **Behavior:**
 
@@ -1104,7 +1143,8 @@ tildr secret decrypt
 - In asymmetric mode, if `gpg_key` is not set, Tildr prompts interactively and saves the chosen key to config
 - Sensitive sources may physically live under `common/` or `profiles/<name>/`, but they are ignored and removed from Git tracking; only the encrypted bundle is committed
 - Only the encrypted bundle `.tildr/encrypted.gpg` and the plaintext manifest `.tildr/encrypted-items` are committed
-- `tildr sync` automatically re-encrypts before pushing
+- `tildr sync` re-encrypts the bundle only when a registered file changed
+- `tildr mv` of a registered secret updates its registration and the bundle
 - `tildr import` automatically decrypts after cloning if a bundle is present
 - Auto-commits the repository when `git.auto_commit = true`
 
@@ -1144,10 +1184,12 @@ tildr sync --force
 - If only remote commits exist, performs a fast-forward pull
 - If both local and remote commits exist, simulates a merge first
 - Reapplies the effective profile after pulls and merges so new, moved, or removed files are reconciled in `$HOME`
-- Aborts safely and reports conflicting files when a merge conflict would occur
+- Stops when Git has an unfinished operation, such as a merge, rebase, cherry-pick, or unresolved conflicts, and does not auto-commit in that case
+- Works with an empty remote branch: all local commits are pushed
+- On a merge conflict, the merge is undone and the message says how to resolve it
+- Re-encrypts the secret bundle only when a registered file changed; with `--dry-run` nothing is re-encrypted
+- Keeps the existing secret bundle when a registered file is missing from `$HOME`, and says how to restore it
 - Uses the saved Git availability from Tildr config instead of probing `PATH` on every run
-- Before pushing, re-encrypts the secret bundle if sensitive files are registered
-- Skips re-encryption when secret files are missing from `$HOME` (warns instead of failing)
 
 Recommended configuration for repositories that do not configure a Git upstream locally:
 
@@ -1191,7 +1233,12 @@ Disk
 :   Repository total size on disk.
 
 Symlinks
-:   Effective active-profile symlinks are correct; reports broken or missing links.
+:   Effective active-profile symlinks are correct; reports broken or missing links, regular files in place of links, and orphaned links.
+
+Secrets
+:   No plaintext archive is left in `.tildr/`, the encrypted bundle is current, and every registered file is in `$HOME`.
+
+`doctor` exits with a non-zero status when it finds any issue.
 
 ## tildr completions
 

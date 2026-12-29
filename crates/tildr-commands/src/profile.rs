@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -7,15 +8,26 @@ use console::style;
 use dialoguer::Input;
 use serde::{Deserialize, Serialize};
 use tildr_core::context::Context;
-use tildr_fs::paths::{current_dir_under_home, normalize_lexically, resolve_home_path};
+use tildr_fs::{
+  paths::{current_dir_under_home, normalize_lexically, resolve_home_path},
+  utils::write_atomic,
+};
 use tildr_repo::scatildr_repo;
 use tildr_ui::prompt::MinimalTheme;
-use tildr_utils::{fs::tildr_dir, pager::page_string};
+use tildr_utils::{
+  confirm::confirm,
+  fs::{move_file, tildr_dir},
+  ops::discard,
+  pager::page_string,
+};
 use walkdir::WalkDir;
 
 use crate::apply::{ApplyArgs, run as apply_profile};
 use crate::clean::clean_empty_profile_dirs;
-use crate::utils::auto_commit::auto_commit;
+use crate::utils::{
+  auto_commit::auto_commit,
+  local_state::{LocalState, ProfileChoice},
+};
 
 pub const COMMON_PROFILE: &str = "common";
 pub const COMMON_PROFILE_DISPLAY: &str = "no profile";
@@ -90,14 +102,26 @@ fn profile_file_label(profile: &str, file: &str) -> String {
   }
 }
 
-#[derive(Serialize, Deserialize, Default, Debug)]
+#[derive(Default, Debug)]
 pub struct Profiles {
+  /// Active profile on this machine.
   pub active: Option<String>,
-  #[serde(default)]
-  pub profiles: std::collections::HashMap<String, ProfileDef>,
+  pub profiles: HashMap<String, ProfileDef>,
+  /// `active` of the versioned file, written by Tildr 0.3.3 or older. It is the
+  /// starting point of machines without a choice of their own.
+  pub(crate) shared_active: Option<String>,
 }
 
+/// Versioned part, stored in `.tildr/profiles.json`.
 #[derive(Serialize, Deserialize, Default, Debug)]
+struct ProfilesFile {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  active: Option<String>,
+  #[serde(default)]
+  profiles: HashMap<String, ProfileDef>,
+}
+
+#[derive(Serialize, Deserialize, Default, Debug, Clone)]
 pub struct ProfileDef {
   pub description: Option<String>,
 }
@@ -109,24 +133,38 @@ impl Profiles {
 
   pub fn load(ctx: &Context) -> Result<Self> {
     let path = Self::path(ctx);
-    let profiles: Profiles = if !path.exists() {
-      Self::default()
+    let file: ProfilesFile = if !path.exists() {
+      ProfilesFile::default()
     } else {
       let data = fs::read_to_string(&path).context("Failed to read profiles file")?;
       serde_json::from_str(&data).context("Failed to parse profiles file")?
     };
 
-    Ok(profiles)
+    let active = match LocalState::load(ctx)?.profile {
+      Some(choice) => choice.active,
+      None => file.active.clone(),
+    };
+
+    Ok(Self {
+      active,
+      profiles: file.profiles,
+      shared_active: file.active,
+    })
   }
 
   pub fn save(&self, ctx: &Context) -> Result<()> {
-    let path = Self::path(ctx);
-    if let Some(parent) = path.parent() {
-      fs::create_dir_all(parent)?;
-    }
-    let data = serde_json::to_string_pretty(self).context("Failed to serialize profiles")?;
-    fs::write(&path, data).context("Failed to write profiles file")?;
-    Ok(())
+    let file = ProfilesFile {
+      active: self.shared_active.clone(),
+      profiles: self.profiles.clone(),
+    };
+    let data = serde_json::to_string_pretty(&file).context("Failed to serialize profiles")?;
+    write_atomic(&Self::path(ctx), data)?;
+
+    let mut state = LocalState::load(ctx)?;
+    state.profile = Some(ProfileChoice {
+      active: self.active.clone(),
+    });
+    state.save(ctx)
   }
 
   pub fn resolve(&self, repo_path: &Path, file: &str) -> PathBuf {
@@ -174,7 +212,11 @@ pub fn run(ctx: &Context, mode: &tildr_domain::ProfileMode) -> Result<()> {
     tildr_domain::ProfileMode::Create { name, description } => create(ctx, name, description),
     tildr_domain::ProfileMode::Add { files, from, to } => transfer(ctx, from, to, files, false),
     tildr_domain::ProfileMode::Mv { files, from, to } => transfer(ctx, from, to, files, true),
-    tildr_domain::ProfileMode::Delete { name } => delete(ctx, name),
+    tildr_domain::ProfileMode::Delete {
+      name,
+      dry_run,
+      force,
+    } => delete(ctx, name, *dry_run, *force),
     tildr_domain::ProfileMode::Rename {
       from,
       to,
@@ -419,7 +461,7 @@ fn transfer(
     }
 
     if remove_source {
-      fs::rename(&src, &dst)?;
+      move_file(&src, &dst)?;
     } else {
       fs::copy(&src, &dst)?;
     }
@@ -464,48 +506,67 @@ fn transfer(
   Ok(())
 }
 
-fn delete(ctx: &Context, name: &str) -> Result<()> {
+fn delete(ctx: &Context, name: &str, dry_run: bool, force: bool) -> Result<()> {
   validate_named_profile(name)?;
   let mut profiles = Profiles::load(ctx)?;
-  let _def = profiles
+  profiles
     .profiles
     .remove(name)
-    .context(format!("Profile '{name}' not found."))?;
+    .with_context(|| format!("Profile '{name}' not found."))?;
 
-  let profile_path = ctx.repo_path.join("profiles").join(name);
+  let profile_path = profile_dir(&ctx.repo_path, name);
   let common_dir = profile_dir(&ctx.repo_path, COMMON_PROFILE);
+  let contents = ProfileContents::compare(&profile_path, &common_dir)?;
 
-  // Restore files to common/ if they don't exist there.
-  if profile_path.exists() {
-    for entry in WalkDir::new(&profile_path)
-      .into_iter()
-      .filter_map(|e| e.ok())
-    {
-      if entry.file_type().is_file() {
-        let relative = entry
-          .path()
-          .strip_prefix(&profile_path)
-          .unwrap_or(entry.path());
-        let target = common_dir.join(relative);
-        if !target.exists() {
-          if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
-          }
-          fs::copy(entry.path(), &target)?;
-          println!("  {} {}", style("Restored:").green(), relative.display());
-        }
-      }
+  if !contents.differing.is_empty() {
+    println!(
+      "{}",
+      style("These variants differ from the no-profile files and will go to the trash:").yellow()
+    );
+    for relative in &contents.differing {
+      println!("  {}", relative.display());
     }
   }
 
-  if profiles.active.as_deref() == Some(name) {
-    profiles.active = None;
+  if dry_run {
+    for relative in &contents.orphans {
+      println!(
+        "  {} {}",
+        style("Would restore:").cyan(),
+        relative.display()
+      );
+    }
+    println!("{} Profile '{name}'.", style("Would delete:").cyan());
+    return Ok(());
   }
 
-  if profile_path.exists() {
-    fs::remove_dir_all(&profile_path)?;
+  if !contents.differing.is_empty() {
+    confirm(force, &format!("Delete profile '{name}'? [y/N]: "))?;
   }
 
+  // Files that exist only in this profile stay available in common/.
+  for relative in &contents.orphans {
+    let target = common_dir.join(relative);
+    if let Some(parent) = target.parent() {
+      fs::create_dir_all(parent)?;
+    }
+    fs::copy(profile_path.join(relative), &target)?;
+    println!("  {} {}", style("Restored:").green(), relative.display());
+  }
+
+  if contents.differing.is_empty() {
+    if profile_path.exists() {
+      fs::remove_dir_all(&profile_path)?;
+    }
+  } else {
+    discard(&profile_path)?;
+  }
+
+  for active in [&mut profiles.active, &mut profiles.shared_active] {
+    if active.as_deref() == Some(name) {
+      *active = None;
+    }
+  }
   profiles.save(ctx)?;
   println!(
     "{} Profile '{name}' deleted.",
@@ -514,6 +575,43 @@ fn delete(ctx: &Context, name: &str) -> Result<()> {
   relink_effective_profile(ctx)?;
   auto_commit(ctx, &format!("profile delete {name}"));
   Ok(())
+}
+
+/// Files of a profile, compared with the shared ones.
+#[derive(Default)]
+struct ProfileContents {
+  /// Not in common/, so deleting the profile moves them there.
+  orphans: Vec<PathBuf>,
+  /// In common/ with other content, or impossible to compare.
+  differing: Vec<PathBuf>,
+}
+
+impl ProfileContents {
+  fn compare(profile_path: &Path, common_dir: &Path) -> Result<Self> {
+    let mut contents = Self::default();
+    if !profile_path.exists() {
+      return Ok(contents);
+    }
+
+    for entry in WalkDir::new(profile_path).sort_by_file_name() {
+      let entry = entry?;
+      if entry.file_type().is_dir() {
+        continue;
+      }
+
+      let relative = entry.path().strip_prefix(profile_path)?.to_path_buf();
+      let shared = common_dir.join(&relative);
+      if entry.file_type().is_file() && shared.symlink_metadata().is_err() {
+        contents.orphans.push(relative);
+      } else if !entry.file_type().is_file()
+        || !shared.is_file()
+        || fs::read(entry.path())? != fs::read(&shared)?
+      {
+        contents.differing.push(relative);
+      }
+    }
+    Ok(contents)
+  }
 }
 
 fn rename(
@@ -569,6 +667,9 @@ fn rename(
   let was_active = profiles.active.as_deref() == Some(&from);
   if was_active {
     profiles.active = Some(to.clone());
+  }
+  if profiles.shared_active.as_deref() == Some(&from) {
+    profiles.shared_active = Some(to.clone());
   }
 
   profiles.save(ctx)?;

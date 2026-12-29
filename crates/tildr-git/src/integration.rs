@@ -72,12 +72,57 @@ impl GitIntegration {
     if !self.is_git_repo() {
       return Ok(());
     }
+    if let Some(operation) = self.unfinished_operation()? {
+      anyhow::bail!(
+        "{operation} in {}; finish it with git before Tildr commits again",
+        self.repo_path.display()
+      );
+    }
     self.add_all()?;
     if !self.has_staged_changes()? {
       return Ok(());
     }
     self.commit(message)?;
     Ok(())
+  }
+
+  /// Describe a merge, rebase or similar operation left unfinished by the user.
+  /// Staging everything in that state would commit conflict markers.
+  pub fn unfinished_operation(&self) -> Result<Option<&'static str>> {
+    const MARKERS: &[(&str, &str)] = &[
+      ("MERGE_HEAD", "a merge is in progress"),
+      ("rebase-merge", "a rebase is in progress"),
+      ("rebase-apply", "a rebase is in progress"),
+      ("CHERRY_PICK_HEAD", "a cherry-pick is in progress"),
+      ("REVERT_HEAD", "a revert is in progress"),
+    ];
+
+    let git_dir = PathBuf::from(self.stdout(&["rev-parse", "--git-dir"])?.trim());
+    let git_dir = self.repo_path.join(git_dir);
+    if let Some((_, description)) = MARKERS
+      .iter()
+      .find(|(marker, _)| git_dir.join(marker).exists())
+    {
+      return Ok(Some(description));
+    }
+
+    let unmerged = self.stdout(&["ls-files", "--unmerged"])?;
+    Ok((!unmerged.is_empty()).then_some("there are unresolved conflicts"))
+  }
+
+  fn stdout(&self, args: &[&str]) -> Result<String> {
+    let output = Command::new("git")
+      .args(args)
+      .current_dir(&self.repo_path)
+      .output()?;
+    if !output.status.success() {
+      anyhow::bail!(
+        "git {} failed: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&output.stderr).trim()
+      );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
   }
 
   fn has_staged_changes(&self) -> Result<bool> {

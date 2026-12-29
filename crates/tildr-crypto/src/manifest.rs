@@ -4,6 +4,7 @@ use std::{
   path::{Path, PathBuf},
 };
 
+use tildr_fs::utils::write_atomic;
 use tildr_utils::fs::tildr_dir;
 
 pub struct EncryptManifest {
@@ -45,6 +46,17 @@ impl EncryptManifest {
     Ok(())
   }
 
+  /// Follow a renamed file. Returns whether the entry existed.
+  pub fn rename(&self, from: &str, to: &str) -> Result<bool> {
+    let mut entries = self.entries()?;
+    let Some(entry) = entries.iter_mut().find(|entry| *entry == from) else {
+      return Ok(false);
+    };
+    *entry = to.to_string();
+    self.write(&entries)?;
+    Ok(true)
+  }
+
   pub fn remove(&self, entry: &str) -> Result<bool> {
     let mut entries = self.entries()?;
     let before = entries.len();
@@ -57,7 +69,6 @@ impl EncryptManifest {
   }
 
   fn write(&self, entries: &[String]) -> Result<()> {
-    fs::write(&self.path, entries.join("\n") + "\n")?;
-    Ok(())
+    write_atomic(&self.path, entries.join("\n") + "\n")
   }
 }

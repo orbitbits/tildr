@@ -1,5 +1,8 @@
 use anyhow::{Result, bail};
-use std::fs;
+use std::{
+  fs,
+  io::{self, Write},
+};
 use tildr_core::{
   config::Config,
   context::Context,
@@ -40,12 +43,13 @@ pub fn run(ctx: &Context, args: CatArgs) -> Result<()> {
     }
   };
 
-  let content = fs::read_to_string(&path)?;
+  let content = fs::read(&path)?;
 
   if args.less {
-    page_string(&content)?;
+    page_string(&String::from_utf8_lossy(&content))?;
   } else {
-    print!("{}", content);
+    // Bytes, not text: managed files can be binary.
+    io::stdout().write_all(&content)?;
   }
 
   Ok(())

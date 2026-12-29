@@ -101,7 +101,7 @@ impl From<CliCommands> for Commands {
           CliSecretMode::Remove { file } => SecretMode::Remove { file },
           CliSecretMode::List => SecretMode::List,
           CliSecretMode::Encrypt => SecretMode::Encrypt,
-          CliSecretMode::Decrypt => SecretMode::Decrypt,
+          CliSecretMode::Decrypt { force } => SecretMode::Decrypt { force },
         },
       },
 
@@ -173,7 +173,15 @@ impl From<CliCommands> for Commands {
           CliProfileMode::Create { name, description } => ProfileMode::Create { name, description },
           CliProfileMode::Add { files, from, to } => ProfileMode::Add { files, from, to },
           CliProfileMode::Mv { files, from, to } => ProfileMode::Mv { files, from, to },
-          CliProfileMode::Delete { name } => ProfileMode::Delete { name },
+          CliProfileMode::Delete {
+            name,
+            dry_run,
+            force,
+          } => ProfileMode::Delete {
+            name,
+            dry_run,
+            force,
+          },
           CliProfileMode::Rename {
             from,
             to,

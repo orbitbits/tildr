@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
+use tildr_fs::utils::write_atomic;
 
 pub fn path(repo_path: &Path) -> PathBuf {
   repo_path.join(".tildrignore")
@@ -30,13 +31,19 @@ pub fn append(repo_path: &Path, pattern: &str) -> Result<()> {
   content.push_str(pattern);
   content.push('\n');
 
-  fs::write(&ignore_file, content).context("Failed to write .tildrignore")?;
-  Ok(())
+  write_atomic(&ignore_file, content)
 }
 
+/// Ignore exactly one HOME path, and not every file with the same name.
 pub fn append_path(repo_path: &Path, relative: &Path) -> Result<()> {
-  let line = relative.display().to_string();
-  append(repo_path, &line)
+  let mut pattern = String::from("/");
+  for ch in relative.display().to_string().chars() {
+    if matches!(ch, '\\' | '*' | '?' | '[' | ']' | '{' | '}') {
+      pattern.push('\\');
+    }
+    pattern.push(ch);
+  }
+  append(repo_path, &pattern)
 }
 
 pub fn remove(repo_path: &Path, pattern: &str) -> Result<()> {
@@ -49,15 +56,15 @@ pub fn remove(repo_path: &Path, pattern: &str) -> Result<()> {
   let content = fs::read_to_string(&ignore_file).context("Failed to read .tildrignore")?;
   let pattern = pattern.trim();
 
+  if !content.lines().any(|line| line.trim() == pattern) {
+    anyhow::bail!("Pattern '{}' not found in .tildrignore", pattern);
+  }
+
   let new_content: String = content
     .lines()
     .filter(|l| l.trim() != pattern)
     .collect::<Vec<_>>()
     .join("\n");
-
-  if new_content == content.trim() {
-    anyhow::bail!("Pattern '{}' not found in .tildrignore", pattern);
-  }
 
   let final_content = if new_content.is_empty() {
     String::new()
@@ -65,8 +72,7 @@ pub fn remove(repo_path: &Path, pattern: &str) -> Result<()> {
     format!("{}\n", new_content)
   };
 
-  fs::write(&ignore_file, final_content).context("Failed to write .tildrignore")?;
-  Ok(())
+  write_atomic(&ignore_file, final_content)
 }
 
 pub fn list(repo_path: &Path) -> Result<Vec<String>> {

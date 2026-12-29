@@ -498,6 +498,8 @@ fn profile_delete_restores_orphans_to_common() {
     &ctx,
     &ProfileMode::Delete {
       name: "work".to_string(),
+      dry_run: false,
+      force: false,
     },
   )
   .unwrap();
@@ -679,10 +681,17 @@ fn clean_removes_empty_profile_storage_directories() {
 }
 
 #[test]
-fn profiles_serialization() {
-  let profiles = Profiles::default();
-  let json = serde_json::to_string(&profiles).unwrap();
-  assert_eq!(json, r#"{"active":null,"profiles":{}}"#);
+fn profiles_file_omits_the_local_choice() {
+  let (root, ctx) = test_ctx("serialization");
+  let profiles = Profiles {
+    active: Some("linux".to_string()),
+    ..Default::default()
+  };
+  profiles.save(&ctx).unwrap();
+
+  let json = fs::read_to_string(ctx.repo_path.join(".tildr/profiles.json")).unwrap();
+  assert!(!json.contains("active"));
+  fs::remove_dir_all(&root).ok();
 }
 
 #[test]

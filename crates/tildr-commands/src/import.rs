@@ -80,7 +80,7 @@ pub fn run(args: ImportArgs) -> Result<()> {
   }
 
   let status = Command::new("git")
-    .args(["clone", &args.url, &dest_path.to_string_lossy()])
+    .args(["clone", "--", &args.url, &dest_path.to_string_lossy()])
     .status()?;
 
   if !status.success() {
@@ -141,11 +141,7 @@ pub fn run(args: ImportArgs) -> Result<()> {
       if !args.quiet {
         info("Encrypted files detected — decrypting...");
       }
-      let gpg = GpgIntegration::new(&ctx.repo_path);
-      gpg.decrypt(&ctx.home_path)?;
-      if !args.quiet {
-        success("Decrypted sensitive files");
-      }
+      crate::secret::decrypt_bundle(&ctx, false)?;
     }
   }
 

@@ -60,15 +60,16 @@ pub(super) fn print_dry_run(
   }
 }
 
-pub(super) fn print_conflict_message(ctx: &Context, files: &[String]) {
+pub(super) fn print_conflict_message(ctx: &Context, tracking: &TrackingBranch, files: &[String]) {
   error("Sync failed - conflicting files:");
   for file in files {
     println!("{file}");
   }
   println!();
   info(&format!(
-    "Resolve conflicts manually in {}, then run tildr sync again.",
-    ctx.config.core.repo
+    "The merge was undone. In {}, run `git merge {}`, resolve the conflicts, commit, and run tildr sync again.",
+    ctx.config.core.repo,
+    tracking.upstream_ref()
   ));
 }
 

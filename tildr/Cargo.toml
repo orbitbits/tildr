@@ -25,3 +25,4 @@ tildr-commands = { workspace = true }
 # -------- vendors --------
 clap = { workspace = true }
 anyhow = { workspace = true }
+libc = { workspace = true }

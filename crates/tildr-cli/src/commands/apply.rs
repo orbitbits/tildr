@@ -14,7 +14,7 @@ pub struct Command {
   pub check: bool,
 
   /// Show what would be done without making changes
-  #[arg(short = 'n', long)]
+  #[arg(short = 'n', short_alias = 'd', long)]
   pub dry_run: bool,
 
   /// Show detailed output of operations performed

@@ -125,6 +125,30 @@ impl<'a> RepoGit<'a> {
     self.check(["commit", "-m", message], "git commit failed")
   }
 
+  /// Commit only the given files, leaving other changes alone. Missing files
+  /// are skipped.
+  pub(super) fn commit_paths(&self, message: &str, paths: &[&str]) -> Result<()> {
+    let existing: Vec<&str> = paths
+      .iter()
+      .copied()
+      .filter(|path| self.repo_path.join(path).exists())
+      .collect();
+
+    let mut add = vec!["add", "--"];
+    add.extend(&existing);
+    self.check(add, "git add failed")?;
+
+    let mut commit = vec!["commit", "-m", message, "--"];
+    commit.extend(&existing);
+    self.check(commit, "git commit failed")
+  }
+
+  pub(super) fn has_remote_branch(&self, tracking: &TrackingBranch) -> Result<bool> {
+    let reference = format!("refs/remotes/{}", tracking.upstream_ref());
+    let output = self.output(["rev-parse", "--verify", "--quiet", reference.as_str()])?;
+    Ok(output.status.success())
+  }
+
   fn config_value(&self, key: String) -> Result<Option<String>> {
     let output = self.output(["config", key.as_str()])?;
     if output.status.success() {
