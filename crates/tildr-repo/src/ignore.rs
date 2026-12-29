@@ -50,6 +50,14 @@ impl IgnoreMatcher {
     }
     ignored
   }
+
+  /// The `.tildrignore` pattern that excludes a HOME-relative path.
+  pub fn matching_pattern(&self, relative: &Path) -> Option<String> {
+    match self.matcher.matched_path_or_any_parents(relative, false) {
+      ignore::Match::Ignore(glob) => Some(glob.original().to_string()),
+      _ => None,
+    }
+  }
 }
 
 /// Strip `common/` or `profiles/<name>/` from a repository-relative path.

@@ -5,7 +5,7 @@ use tildr_core::{
   pick::{self, PickMode},
 };
 use tildr_fs::{
-  paths::resolve_home_path,
+  paths::{relative_to_home, resolve_home_path},
   symlink::{is_symlink, is_symlink_within},
   utils::remove_file_or_dir,
 };
@@ -156,11 +156,8 @@ pub fn run(ctx: &Context, args: MvArgs) -> Result<()> {
   crate::apply::run(
     ctx,
     crate::apply::ApplyArgs {
-      check: false,
-      dry_run: false,
-      force: false,
-      verbose: false,
       quiet: true,
+      ..Default::default()
     },
   )?;
 
@@ -209,7 +206,7 @@ fn resolve_dest_relative(
     resolve_home_path(input, &ctx.home_path)
   };
 
-  Ok(dest_home.strip_prefix(&ctx.home_path)?.to_path_buf())
+  relative_to_home(&dest_home, &ctx.home_path)
 }
 
 fn storage_root_for(

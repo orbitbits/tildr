@@ -24,6 +24,7 @@ use walkdir::WalkDir;
 
 use crate::apply::{ApplyArgs, run as apply_profile};
 use crate::clean::clean_empty_profile_dirs;
+use crate::profile_match::{Machine, MatchRule, matching_profiles};
 use crate::utils::{
   auto_commit::auto_commit,
   local_state::{LocalState, ProfileChoice},
@@ -110,6 +111,23 @@ pub struct Profiles {
   /// `active` of the versioned file, written by Tildr 0.3.3 or older. It is the
   /// starting point of machines without a choice of their own.
   pub(crate) shared_active: Option<String>,
+  pub(crate) source: ActiveSource,
+  /// `active` as it was loaded, to notice a choice made since then.
+  pub(crate) loaded: Option<String>,
+}
+
+/// Where the active profile of this machine comes from.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) enum ActiveSource {
+  /// Nothing chooses a profile.
+  #[default]
+  Nothing,
+  /// `profile set` or `profile unset` on this machine.
+  Choice,
+  /// A rule of `profile match`.
+  Rule(MatchRule),
+  /// The versioned file of Tildr 0.3.3 or older.
+  Shared,
 }
 
 /// Versioned part, stored in `.tildr/profiles.json`.
@@ -124,6 +142,9 @@ struct ProfilesFile {
 #[derive(Serialize, Deserialize, Default, Debug, Clone)]
 pub struct ProfileDef {
   pub description: Option<String>,
+  /// Machines that use this profile without choosing it.
+  #[serde(default, rename = "match", skip_serializing_if = "Vec::is_empty")]
+  pub rules: Vec<MatchRule>,
 }
 
 impl Profiles {
@@ -140,13 +161,22 @@ impl Profiles {
       serde_json::from_str(&data).context("Failed to parse profiles file")?
     };
 
-    let active = match LocalState::load(ctx)?.profile {
-      Some(choice) => choice.active,
-      None => file.active.clone(),
+    let (active, source) = match LocalState::load(ctx)?.profile {
+      Some(choice) => (choice.active, ActiveSource::Choice),
+      None => match matching_profiles(&file.profiles, Machine::current())
+        .into_iter()
+        .next()
+      {
+        Some((name, rule)) => (Some(name), ActiveSource::Rule(rule)),
+        None if file.active.is_some() => (file.active.clone(), ActiveSource::Shared),
+        None => (None, ActiveSource::Nothing),
+      },
     };
 
     Ok(Self {
+      loaded: active.clone(),
       active,
+      source,
       profiles: file.profiles,
       shared_active: file.active,
     })
@@ -160,6 +190,10 @@ impl Profiles {
     let data = serde_json::to_string_pretty(&file).context("Failed to serialize profiles")?;
     write_atomic(&Self::path(ctx), data)?;
 
+    // Saving the definitions must not turn an automatic profile into a choice.
+    if self.source != ActiveSource::Choice && self.active == self.loaded {
+      return Ok(());
+    }
     let mut state = LocalState::load(ctx)?;
     state.profile = Some(ProfileChoice {
       active: self.active.clone(),
@@ -167,31 +201,60 @@ impl Profiles {
     state.save(ctx)
   }
 
-  pub fn resolve(&self, repo_path: &Path, file: &str) -> PathBuf {
-    if let Some(active) = self
-      .active
-      .as_deref()
-      .filter(|a| *a != DEFAULT_PROFILE && *a != COMMON_PROFILE)
-    {
-      let candidate = repo_path.join("profiles").join(active).join(file);
-      if candidate.exists() {
-        return candidate;
+  fn choose(&mut self, active: Option<String>) {
+    self.active = active;
+    self.source = ActiveSource::Choice;
+  }
+
+  /// Follow a profile that was renamed or deleted, without making a choice.
+  fn follow(&mut self, from: &str, to: Option<&str>) {
+    let to = to.map(str::to_string);
+    for active in [&mut self.active, &mut self.loaded, &mut self.shared_active] {
+      if active.as_deref() == Some(from) {
+        *active = to.clone();
       }
     }
-    let common_candidate = profile_dir(repo_path, COMMON_PROFILE).join(file);
-    if common_candidate.exists() {
-      return common_candidate;
+  }
+
+  /// Why the active profile is active, for the user.
+  pub(crate) fn reason(&self) -> String {
+    match &self.source {
+      ActiveSource::Nothing => "nothing chooses one".to_string(),
+      ActiveSource::Choice => "chosen on this machine".to_string(),
+      ActiveSource::Rule(rule) => format!("matches this machine: {rule}"),
+      ActiveSource::Shared => "from a repository of Tildr 0.3.3 or older".to_string(),
     }
-    let legacy_common_candidate = legacy_common_dir(repo_path).join(file);
-    if legacy_common_candidate.exists() {
-      return legacy_common_candidate;
-    }
-    let default_candidate = repo_path.join("profiles").join(DEFAULT_PROFILE).join(file);
-    if default_candidate.exists() {
-      return default_candidate;
-    }
-    // Fallback to repo root for legacy files not yet migrated to profiles/default/
-    repo_path.join(file)
+  }
+
+  /// Places where a file may be stored for this machine, best first.
+  pub(crate) fn candidates(&self, repo_path: &Path, file: &str) -> Vec<(String, PathBuf)> {
+    let profiles = repo_path.join("profiles");
+    let active = self
+      .active
+      .as_deref()
+      .filter(|active| *active != DEFAULT_PROFILE && *active != COMMON_PROFILE)
+      .map(|active| (active, profiles.join(active)));
+
+    active
+      .into_iter()
+      .chain([
+        (COMMON_PROFILE, profile_dir(repo_path, COMMON_PROFILE)),
+        (COMMON_PROFILE, legacy_common_dir(repo_path)),
+        (DEFAULT_PROFILE, profiles.join(DEFAULT_PROFILE)),
+        // Legacy files not yet migrated.
+        (DEFAULT_PROFILE, repo_path.to_path_buf()),
+      ])
+      .map(|(profile, root)| (profile.to_string(), root.join(file)))
+      .collect()
+  }
+
+  pub fn resolve(&self, repo_path: &Path, file: &str) -> PathBuf {
+    self
+      .candidates(repo_path, file)
+      .into_iter()
+      .map(|(_, path)| path)
+      .find(|path| path.exists())
+      .unwrap_or_else(|| repo_path.join(file))
   }
 }
 
@@ -222,10 +285,37 @@ pub fn run(ctx: &Context, mode: &tildr_domain::ProfileMode) -> Result<()> {
       to,
       description,
     } => rename(ctx, from.as_deref(), to.as_deref(), description.as_deref()),
-    tildr_domain::ProfileMode::List { long, less, name } => {
-      list(ctx, *long, *less, name.as_deref())
+    tildr_domain::ProfileMode::List {
+      long,
+      less,
+      json,
+      name,
+    } => {
+      if *json {
+        list_json(ctx, name.as_deref())
+      } else {
+        list(ctx, *long, *less, name.as_deref())
+      }
     }
-    tildr_domain::ProfileMode::Set { name } => set(ctx, name),
+    tildr_domain::ProfileMode::Set { name: Some(name) } => set(ctx, name),
+    tildr_domain::ProfileMode::Set { name: None } => follow_rules(ctx),
+    tildr_domain::ProfileMode::Match { name: None, .. } => list_rules(ctx),
+    tildr_domain::ProfileMode::Match {
+      name: Some(name),
+      clear: true,
+      ..
+    } => clear_rules(ctx, name),
+    tildr_domain::ProfileMode::Match {
+      name: Some(name),
+      host,
+      os,
+      env,
+      clear: false,
+    } => add_rule(
+      ctx,
+      name,
+      MatchRule::new(host.clone(), os.clone(), env.clone())?,
+    ),
     tildr_domain::ProfileMode::Unset => unset(ctx),
     tildr_domain::ProfileMode::Current => current(ctx),
     tildr_domain::ProfileMode::Migrate { dry_run } => migrate(ctx, *dry_run),
@@ -240,6 +330,7 @@ fn create(ctx: &Context, name: &str, description: &Option<String>) -> Result<()>
   }
   let def = ProfileDef {
     description: description.clone(),
+    ..Default::default()
   };
   profiles.profiles.insert(name.to_string(), def);
   fs::create_dir_all(profile_dir(&ctx.repo_path, name))?;
@@ -562,11 +653,7 @@ fn delete(ctx: &Context, name: &str, dry_run: bool, force: bool) -> Result<()> {
     discard(&profile_path)?;
   }
 
-  for active in [&mut profiles.active, &mut profiles.shared_active] {
-    if active.as_deref() == Some(name) {
-      *active = None;
-    }
-  }
+  profiles.follow(name, None);
   profiles.save(ctx)?;
   println!(
     "{} Profile '{name}' deleted.",
@@ -665,12 +752,7 @@ fn rename(
 
   // If the renamed profile was active, update the active profile
   let was_active = profiles.active.as_deref() == Some(&from);
-  if was_active {
-    profiles.active = Some(to.clone());
-  }
-  if profiles.shared_active.as_deref() == Some(&from) {
-    profiles.shared_active = Some(to.clone());
-  }
+  profiles.follow(&from, Some(&to));
 
   profiles.save(ctx)?;
 
@@ -842,7 +924,7 @@ fn set(ctx: &Context, name: &str) -> Result<()> {
   if !profiles.profiles.contains_key(name) {
     anyhow::bail!("Profile '{name}' not found.");
   }
-  profiles.active = Some(name.to_string());
+  profiles.choose(Some(name.to_string()));
   profiles.save(ctx)?;
   println!(
     "{} Profile '{name}' activated.",
@@ -859,7 +941,8 @@ fn unset(ctx: &Context) -> Result<()> {
     println!("{}", style("No profile is currently active.").dim());
     return Ok(());
   }
-  let old = profiles.active.take();
+  let old = profiles.active.clone();
+  profiles.choose(None);
   profiles.save(ctx)?;
   println!(
     "{} Profile '{}' deactivated.",
@@ -871,15 +954,169 @@ fn unset(ctx: &Context) -> Result<()> {
   Ok(())
 }
 
+/// Forget the choice of this machine, so the rules decide again.
+fn follow_rules(ctx: &Context) -> Result<()> {
+  let mut state = LocalState::load(ctx)?;
+  if state.profile.take().is_some() {
+    state.save(ctx)?;
+  }
+  let profiles = Profiles::load(ctx)?;
+  println!(
+    "{} {} ({})",
+    style("Automatic:").green().bold(),
+    profiles.active.as_deref().unwrap_or("no profile"),
+    profiles.reason()
+  );
+  relink_effective_profile(ctx)
+}
+
+fn add_rule(ctx: &Context, name: &str, rule: MatchRule) -> Result<()> {
+  update_rules(ctx, name, "match", |rules| {
+    if rules.contains(&rule) {
+      anyhow::bail!("Profile '{name}' already has this rule.");
+    }
+    println!(
+      "{} '{name}' is used when {rule}",
+      style("Rule added:").green().bold()
+    );
+    rules.push(rule);
+    Ok(())
+  })
+}
+
+fn clear_rules(ctx: &Context, name: &str) -> Result<()> {
+  update_rules(ctx, name, "match --clear", |rules| {
+    println!(
+      "{} {} rule(s) of '{name}'",
+      style("Removed:").yellow().bold(),
+      rules.len()
+    );
+    rules.clear();
+    Ok(())
+  })
+}
+
+fn update_rules(
+  ctx: &Context,
+  name: &str,
+  operation: &str,
+  update: impl FnOnce(&mut Vec<MatchRule>) -> Result<()>,
+) -> Result<()> {
+  let mut profiles = Profiles::load(ctx)?;
+  let before = profiles.active.clone();
+  let def = profiles
+    .profiles
+    .get_mut(name)
+    .with_context(|| format!("Profile '{name}' not found."))?;
+  update(&mut def.rules)?;
+  profiles.save(ctx)?;
+
+  let current = Profiles::load(ctx)?;
+  if current.active != before {
+    println!(
+      "Active profile: {} ({})",
+      current.active.as_deref().unwrap_or("none"),
+      current.reason()
+    );
+    relink_effective_profile(ctx)?;
+  }
+  auto_commit(ctx, &format!("profile {operation} {name}"));
+  Ok(())
+}
+
+fn list_rules(ctx: &Context) -> Result<()> {
+  let profiles = Profiles::load(ctx)?;
+  let machine = Machine::current();
+  println!(
+    "This machine: host {}, os {}",
+    machine.host,
+    machine.systems.join(" or ")
+  );
+
+  let mut names: Vec<_> = profiles
+    .profiles
+    .iter()
+    .filter(|(_, def)| !def.rules.is_empty())
+    .collect();
+  names.sort_by_key(|(name, _)| name.as_str());
+  if names.is_empty() {
+    println!(
+      "{}",
+      style("No rules. Add one with: tildr profile match <name> --host <pattern>").dim()
+    );
+  }
+  for (name, def) in names {
+    for rule in &def.rules {
+      let result = if rule.matches(machine) {
+        style("matches").green()
+      } else {
+        style("does not match").dim()
+      };
+      println!("  {}  {rule}  {result}", style(name).cyan());
+    }
+  }
+
+  let matching = matching_profiles(&profiles.profiles, machine);
+  if matching.len() > 1 {
+    println!(
+      "More than one profile matches; '{}' is used (more conditions first, then by name).",
+      matching[0].0
+    );
+  }
+  println!(
+    "Active profile: {} ({})",
+    profiles.active.as_deref().unwrap_or("none"),
+    profiles.reason()
+  );
+  Ok(())
+}
+
+#[derive(Serialize)]
+struct ProfileSummary<'a> {
+  name: &'a str,
+  description: Option<&'a str>,
+  active: bool,
+  files: Vec<String>,
+  #[serde(rename = "match")]
+  rules: &'a [MatchRule],
+}
+
+fn list_json(ctx: &Context, name: Option<&str>) -> Result<()> {
+  let profiles = Profiles::load(ctx)?;
+  if let Some(name) = name
+    && !profiles.profiles.contains_key(name)
+  {
+    anyhow::bail!("Profile '{name}' not found.");
+  }
+
+  let entries = repo_entries(ctx)?;
+  let mut summaries: Vec<ProfileSummary<'_>> = profiles
+    .profiles
+    .iter()
+    .filter(|(profile, _)| name.is_none_or(|name| name == profile.as_str()))
+    .map(|(profile, def)| ProfileSummary {
+      name: profile,
+      description: def.description.as_deref(),
+      active: profiles.active.as_ref() == Some(profile),
+      files: entries
+        .iter()
+        .filter(|entry| entry.profile == *profile)
+        .map(|entry| format!("~/{}", entry.relative.display()))
+        .collect(),
+      rules: &def.rules,
+    })
+    .collect();
+  summaries.sort_by_key(|summary| summary.name);
+  println!("{}", serde_json::to_string_pretty(&summaries)?);
+  Ok(())
+}
+
 fn relink_effective_profile(ctx: &Context) -> Result<()> {
   apply_profile(
     ctx,
     ApplyArgs {
-      check: false,
-      dry_run: false,
-      force: false,
-      verbose: false,
       quiet: false,
+      ..Default::default()
     },
   )
 }
@@ -887,7 +1124,11 @@ fn relink_effective_profile(ctx: &Context) -> Result<()> {
 fn current(ctx: &Context) -> Result<()> {
   let profiles = Profiles::load(ctx)?;
   match &profiles.active {
-    Some(name) => println!("Active profile: {}", style(name).cyan()),
+    Some(name) => println!(
+      "Active profile: {} ({})",
+      style(name).cyan(),
+      profiles.reason()
+    ),
     None => println!("No profile is currently active. Using no-profile files."),
   }
   Ok(())

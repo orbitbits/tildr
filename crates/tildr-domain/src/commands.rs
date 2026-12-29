@@ -5,6 +5,7 @@ pub enum SecretMode {
   Add { file: String },
   Remove { file: String },
   List,
+  Status { json: bool, verify: bool },
   Encrypt,
   Decrypt { force: bool },
 }
@@ -32,6 +33,8 @@ pub enum Commands {
     dry_run: bool,
     quiet: bool,
     nolink: bool,
+    secret: bool,
+    allow_secrets: bool,
   },
 
   Restore {
@@ -59,6 +62,7 @@ pub enum Commands {
     export: Option<String>,
     import: Option<String>,
     less: bool,
+    json: bool,
     profile: Option<String>,
   },
 
@@ -68,6 +72,8 @@ pub enum Commands {
     force: bool,
     verbose: bool,
     quiet: bool,
+    json: bool,
+    no_hooks: bool,
   },
 
   Clean {
@@ -93,7 +99,10 @@ pub enum Commands {
     profile: Option<String>,
   },
 
-  Doctor,
+  Doctor {
+    fix: bool,
+    json: bool,
+  },
 
   Completions {
     shell: String,
@@ -113,6 +122,7 @@ pub enum Commands {
     dry_run: bool,
     quiet: bool,
     force: bool,
+    no_hooks: bool,
   },
   Del {
     target: Option<String>,
@@ -143,11 +153,15 @@ pub enum Commands {
     mode: ExcludeMode,
   },
   Open,
-  Stats,
-  Backup {
-    output: Option<String>,
+  Stats {
+    json: bool,
   },
-  Suggest,
+  Backup {
+    mode: BackupMode,
+  },
+  Suggest {
+    add: bool,
+  },
   Snapshot {
     output: Option<String>,
   },
@@ -161,6 +175,88 @@ pub enum Commands {
   Profile {
     mode: ProfileMode,
   },
+  Diff {
+    target: Option<String>,
+    profiles: Vec<String>,
+    less: bool,
+  },
+  Adopt {
+    targets: Vec<String>,
+    all: bool,
+    dry_run: bool,
+    force: bool,
+  },
+  Prune {
+    dry_run: bool,
+    deep: bool,
+  },
+  Undo {
+    dry_run: bool,
+    force: bool,
+  },
+  Log {
+    target: Option<String>,
+    limit: Option<usize>,
+    patch: bool,
+    less: bool,
+  },
+  Why {
+    target: String,
+    json: bool,
+  },
+  Config {
+    mode: ConfigMode,
+  },
+  Hook {
+    mode: HookMode,
+  },
+  /// Candidates for the shell completion scripts.
+  Complete {
+    kind: CompletionKind,
+    word: String,
+  },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackupMode {
+  Create {
+    output: Option<String>,
+  },
+  List,
+  Restore {
+    file: Option<String>,
+    to: Option<String>,
+    force: bool,
+  },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigMode {
+  Get { key: Option<String> },
+  Set { key: String, value: String },
+  Path,
+}
+
+/// Moment at which a hook runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookEvent {
+  Apply,
+  Sync,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HookMode {
+  Add { event: HookEvent, command: String },
+  Remove { number: usize },
+  List,
+  Approve { force: bool },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompletionKind {
+  Files,
+  Profiles,
+  Groups,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,10 +318,19 @@ pub enum ProfileMode {
   List {
     long: bool,
     less: bool,
+    json: bool,
     name: Option<String>,
   },
   Set {
-    name: String,
+    /// `None` follows the match rules again.
+    name: Option<String>,
+  },
+  Match {
+    name: Option<String>,
+    host: Option<String>,
+    os: Option<String>,
+    env: Option<String>,
+    clear: bool,
   },
   Unset,
   Current,

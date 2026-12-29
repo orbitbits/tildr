@@ -247,7 +247,7 @@ pub(crate) fn render_all_statuses(statuses: &[FileStatus]) -> Result<String> {
 
   let result = counter_all(statuses)?;
   if result.1[1] > 0 || result.1[2] > 0 || result.1[3] > 0 {
-    write_apply_hint(&mut buf)?;
+    write_repair_hint(&mut buf, statuses)?;
   }
 
   Ok(buf)
@@ -298,7 +298,7 @@ pub(crate) fn render_problem_statuses(statuses: &[FileStatus]) -> Result<String>
     wrote_group = true;
   }
 
-  write_apply_hint(&mut buf)?;
+  write_repair_hint(&mut buf, statuses)?;
   Ok(buf)
 }
 
@@ -320,12 +320,27 @@ fn status_group_label(status: &str, label: &str, count: usize) -> String {
   }
 }
 
-fn write_apply_hint(buf: &mut String) -> Result<()> {
-  writeln!(
-    buf,
-    "\n-------------------------------\n{}: {} apply",
-    "run".cyan(),
-    APP_NAME
-  )?;
+/// `apply` leaves regular files alone, so those need a choice between versions.
+fn write_repair_hint(buf: &mut String, statuses: &[FileStatus]) -> Result<()> {
+  let regular_files = statuses.iter().any(|s| s.status == "not_a_symlink");
+  let links = statuses
+    .iter()
+    .any(|s| matches!(s.status.as_str(), "missing_link" | "broken_symlink"));
+
+  writeln!(buf, "\n-------------------------------")?;
+  if links {
+    writeln!(buf, "{}: {APP_NAME} apply", "run".cyan())?;
+  }
+  if regular_files {
+    let run = "run".cyan();
+    writeln!(
+      buf,
+      "{run}: {APP_NAME} adopt <file>   (keep the HOME version)"
+    )?;
+    writeln!(
+      buf,
+      "{run}: {APP_NAME} apply --force  (use the repository version)"
+    )?;
+  }
   Ok(())
 }

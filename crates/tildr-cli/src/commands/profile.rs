@@ -39,6 +39,8 @@ EXAMPLES:
   tildr profile list work --long
   tildr profile list --less
   tildr profile set work
+  tildr profile match laptop --host 'nb-*'
+  tildr profile set --auto
   tildr profile current
   tildr profile unset\n"
 )]
@@ -109,13 +111,57 @@ pub enum CliProfileMode {
     /// Page output through less
     #[arg(long)]
     less: bool,
+    /// Print the result as JSON
+    #[arg(long, conflicts_with_all = ["long", "less"])]
+    json: bool,
     /// Profile name to show
     name: Option<String>,
   },
   /// Set the active profile and relink HOME
   Set {
     /// Profile name
-    name: String,
+    #[arg(required_unless_present = "auto")]
+    name: Option<String>,
+    /// Follow the match rules again instead of a fixed choice
+    #[arg(long, conflicts_with = "name")]
+    auto: bool,
+  },
+  /// Choose the profile of a machine by host name, system or variable
+  #[command(
+    long_about = "\
+Choose the profile of a machine by host name, system or environment variable.
+
+The rules are stored in the repository, so a new machine gets the right profile
+on its first `tildr import`. The conditions of one rule must all hold; run the
+command again to add an alternative rule. A profile chosen with
+`tildr profile set` or removed with `tildr profile unset` on a machine wins over
+the rules; `tildr profile set --auto` follows them again.
+
+Without a name, the rules are listed with the result for this machine.",
+    after_help = "\
+EXAMPLES:
+  tildr profile match laptop --host 'nb-*'
+  tildr profile match mac --os macos
+  tildr profile match arch --os arch --host desktop
+  tildr profile match work --env COMPANY=acme
+  tildr profile match
+  tildr profile match laptop --clear\n"
+  )]
+  Match {
+    /// Profile name (omit to list the rules)
+    name: Option<String>,
+    /// Host name, with * and ? as wildcards
+    #[arg(long, value_name = "PATTERN", requires = "name")]
+    host: Option<String>,
+    /// System (linux, macos) or distribution ID (arch, debian, fedora)
+    #[arg(long, value_name = "NAME", requires = "name")]
+    os: Option<String>,
+    /// Environment variable, optionally with its value
+    #[arg(long, value_name = "NAME[=VALUE]", requires = "name")]
+    env: Option<String>,
+    /// Remove every rule of the profile
+    #[arg(long, requires = "name", conflicts_with_all = ["host", "os", "env"])]
+    clear: bool,
   },
   /// Unset the active profile and relink HOME to no-profile files
   Unset,

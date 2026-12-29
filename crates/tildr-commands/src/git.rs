@@ -1,7 +1,7 @@
 use anyhow::{Result, bail};
-use std::process::Command;
 use tildr_core::{constants::APP_NAME, context::Context};
 use tildr_domain::GitMode;
+use tildr_git::GitIntegration;
 
 pub struct GitArgs {
   pub mode: GitMode,
@@ -10,7 +10,22 @@ pub struct GitArgs {
 pub fn run(ctx: &Context, args: GitArgs) -> Result<()> {
   match args.mode {
     GitMode::Status => run_status(ctx),
+    GitMode::Run(args) => run_any(ctx, &args),
   }
+}
+
+fn run_any(ctx: &Context, args: &[String]) -> Result<()> {
+  let git = GitIntegration::new(ctx.repo_path.clone());
+  // Without this check git would use a repository of a parent directory.
+  if !git.is_git_repo() {
+    bail!("{} is not a Git repository", ctx.repo_path.display());
+  }
+  let status = git.passthrough(args)?;
+  if !status.success() {
+    // Scripts rely on the exit code of git, and git already explained itself.
+    std::process::exit(status.code().unwrap_or(1));
+  }
+  Ok(())
 }
 
 fn run_status(ctx: &Context) -> Result<()> {
@@ -18,7 +33,7 @@ fn run_status(ctx: &Context) -> Result<()> {
   let work_tree = format!("--work-tree={}", ctx.repo_path.display());
 
   // --porcelain: stable and parseable output; empty = clean
-  let porcelain = Command::new("git")
+  let porcelain = tildr_git::git_command()
     .args([&git_dir, &work_tree, "status", "--porcelain"])
     .output()?;
 
@@ -41,7 +56,7 @@ fn run_status(ctx: &Context) -> Result<()> {
   let msg = format!("Some files below are not tracked by {}\n", APP_NAME);
   tildr_ui::info(&msg);
 
-  Command::new("git")
+  tildr_git::git_command()
     .args([&git_dir, &work_tree, "status"])
     .status()?;
 

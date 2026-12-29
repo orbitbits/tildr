@@ -1,5 +1,4 @@
 use anyhow::{Result, bail};
-use std::process::Command;
 use tildr_core::config::Config;
 use tildr_crypto::{EncryptManifest, GpgIntegration, detect_gpg_available};
 use tildr_fs::paths::expand_home;
@@ -79,7 +78,7 @@ pub fn run(args: ImportArgs) -> Result<()> {
     info(&format!("Cloning {} → {}", args.url, dest_path.display()));
   }
 
-  let status = Command::new("git")
+  let status = tildr_git::git_command()
     .args(["clone", "--", &args.url, &dest_path.to_string_lossy()])
     .status()?;
 
@@ -123,11 +122,8 @@ pub fn run(args: ImportArgs) -> Result<()> {
   crate::apply::run(
     &ctx,
     crate::apply::ApplyArgs {
-      check: false,
-      dry_run: false,
-      force: false,
-      verbose: false,
       quiet: args.quiet,
+      ..Default::default()
     },
   )?;
 

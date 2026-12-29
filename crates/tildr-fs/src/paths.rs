@@ -1,3 +1,4 @@
+use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 
 pub fn expand_home(path: &str) -> PathBuf {
@@ -65,6 +66,17 @@ pub fn resolve_home_path(input: &str, home: &Path) -> PathBuf {
   }
 
   normalize_lexically(&home.join(input_path))
+}
+
+/// Path of a managed file relative to HOME. Tildr manages nothing outside it.
+pub fn relative_to_home(path: &Path, home: &Path) -> Result<PathBuf> {
+  match path.strip_prefix(home) {
+    Ok(relative) => Ok(relative.to_path_buf()),
+    Err(_) => bail!(
+      "{} is outside your HOME directory. Tildr manages only files inside it.",
+      path.display()
+    ),
+  }
 }
 
 pub fn current_dir_under_home(home: &Path) -> Option<PathBuf> {

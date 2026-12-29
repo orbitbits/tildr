@@ -8,6 +8,7 @@ pub mod context;
 pub mod errors;
 pub mod file_manager;
 pub mod pick;
+pub mod settings;
 
 #[cfg(test)]
 mod tests;

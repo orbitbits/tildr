@@ -4,12 +4,21 @@ use clap::{Args, Subcommand};
 #[command(
   about = "Run Git commands scoped to the Tildr repository",
   after_help = "\
-EXAMPLE:
-  tildr git status\n"
+EXAMPLES:
+  tildr git status
+  tildr git log --oneline
+  tildr git -- remote -v\n"
 )]
 pub enum CliGitMode {
   /// Show the working tree status
-  Status,
+  Status {
+    /// Options passed to `git status`, for example --short
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    args: Vec<String>,
+  },
+  /// Any other Git command, with its arguments
+  #[command(external_subcommand)]
+  Run(Vec<String>),
 }
 
 #[derive(Args, Debug, Clone)]

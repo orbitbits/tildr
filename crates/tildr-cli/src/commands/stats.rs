@@ -5,6 +5,11 @@ use clap::Args;
   about = "Show statistics about managed files",
   after_help = "\
 EXAMPLES:
-  tildr stats\n"
+  tildr stats
+  tildr stats --json\n"
 )]
-pub struct Command {}
+pub struct Command {
+  /// Print the result as JSON
+  #[arg(long)]
+  pub json: bool,
+}

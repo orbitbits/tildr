@@ -1,5 +1,9 @@
 use anyhow::Result;
-use std::{path::PathBuf, process::Command};
+use std::{
+  ffi::OsStr,
+  path::{Path, PathBuf},
+  process::{Command, ExitStatus},
+};
 
 pub struct GitIntegration {
   pub repo_path: PathBuf,
@@ -17,6 +21,28 @@ pub struct GitStatusIssue {
   pub path: String,
 }
 
+/// Variables that git sets for its hooks. Inherited, they would make a command
+/// use the index or the repository of the project whose hook called Tildr.
+const REPOSITORY_VARIABLES: [&str; 8] = [
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_COMMON_DIR",
+  "GIT_DIR",
+  "GIT_INDEX_FILE",
+  "GIT_NAMESPACE",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_PREFIX",
+  "GIT_WORK_TREE",
+];
+
+/// A `git` process that depends only on its arguments and directory.
+pub fn git_command() -> Command {
+  let mut command = Command::new("git");
+  for variable in REPOSITORY_VARIABLES {
+    command.env_remove(variable);
+  }
+  command
+}
+
 impl GitIntegration {
   pub fn new(repo_path: PathBuf) -> Self {
     Self { repo_path }
@@ -27,7 +53,7 @@ impl GitIntegration {
   }
 
   pub fn init(&self) -> Result<()> {
-    let output = Command::new("git")
+    let output = git_command()
       .arg("init")
       .current_dir(&self.repo_path)
       .output()?;
@@ -41,7 +67,7 @@ impl GitIntegration {
   }
 
   pub fn add_all(&self) -> Result<()> {
-    let output = Command::new("git")
+    let output = git_command()
       .args(["add", "-A"])
       .current_dir(&self.repo_path)
       .output()?;
@@ -55,7 +81,7 @@ impl GitIntegration {
   }
 
   pub fn commit(&self, message: &str) -> Result<()> {
-    let output = Command::new("git")
+    let output = git_command()
       .args(["commit", "-m", message])
       .current_dir(&self.repo_path)
       .output()?;
@@ -110,23 +136,71 @@ impl GitIntegration {
     Ok((!unmerged.is_empty()).then_some("there are unresolved conflicts"))
   }
 
-  fn stdout(&self, args: &[&str]) -> Result<String> {
-    let output = Command::new("git")
+  /// Run git in the repository and return what it printed.
+  pub fn stdout<S: AsRef<OsStr>>(&self, args: &[S]) -> Result<String> {
+    let output = git_command()
       .args(args)
       .current_dir(&self.repo_path)
       .output()?;
     if !output.status.success() {
       anyhow::bail!(
         "git {} failed: {}",
-        args.join(" "),
+        args
+          .first()
+          .map(|arg| arg.as_ref().to_string_lossy())
+          .unwrap_or_default(),
         String::from_utf8_lossy(&output.stderr).trim()
       );
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
   }
 
+  /// Run git in the repository, connected to the terminal.
+  pub fn passthrough(&self, args: &[String]) -> Result<ExitStatus> {
+    Ok(
+      git_command()
+        .args(args)
+        .current_dir(&self.repo_path)
+        .status()?,
+    )
+  }
+
+  /// Whether `path` is committed exactly as it is on disk.
+  pub fn is_committed(&self, path: &Path) -> bool {
+    let relative = path.strip_prefix(&self.repo_path).unwrap_or(path);
+    let clean = |args: &[&str]| {
+      git_command()
+        .args(["--literal-pathspecs"])
+        .args(args)
+        .arg("--")
+        .arg(relative)
+        .current_dir(&self.repo_path)
+        .output()
+        .is_ok_and(|output| output.status.success())
+    };
+    clean(&["ls-files", "--error-unmatch"]) && clean(&["diff", "--quiet", "HEAD"])
+  }
+
+  /// Unified diff between two files, or `None` when they are equal. The files
+  /// do not have to be in the repository.
+  pub fn diff_files(old: &Path, new: &Path) -> Result<Option<String>> {
+    let output = git_command()
+      .args(["diff", "--no-index", "--no-color", "--no-ext-diff", "--"])
+      .arg(old)
+      .arg(new)
+      .output()?;
+    match output.status.code() {
+      Some(0) => Ok(None),
+      Some(1) => Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned())),
+      _ => anyhow::bail!(
+        "git diff failed: {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+      ),
+    }
+  }
+
   fn has_staged_changes(&self) -> Result<bool> {
-    let output = Command::new("git")
+    let output = git_command()
       .args(["diff", "--cached", "--quiet", "--exit-code"])
       .current_dir(&self.repo_path)
       .output()?;
@@ -142,7 +216,7 @@ impl GitIntegration {
   }
 
   pub fn status_issues(&self) -> Result<Vec<GitStatusIssue>> {
-    let output = Command::new("git")
+    let output = git_command()
       .args(["status", "--porcelain"])
       .current_dir(&self.repo_path)
       .output()?;

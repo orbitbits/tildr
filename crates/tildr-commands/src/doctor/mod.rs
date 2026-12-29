@@ -3,16 +3,30 @@ mod output;
 mod utils;
 
 use anyhow::{Result, bail};
+use serde::Serialize;
 use std::sync::OnceLock;
 use tildr_core::context::Context;
 use tildr_repo::ManagedEntry;
 use tildr_ui::{color::Colorize, icons, success};
 
 use self::checks::*;
-use crate::utils::target::scan_effective_entries;
+use crate::{
+  apply::{ApplyArgs, run as apply},
+  utils::target::scan_effective_entries,
+};
 
-pub fn run(ctx: &Context) -> Result<()> {
-  Doctor::new(ctx).run()
+pub fn run(ctx: &Context, fix: bool, json: bool) -> Result<()> {
+  if fix {
+    // Conflicts with user files are only reported: solving them loses one side.
+    apply(
+      ctx,
+      ApplyArgs {
+        quiet: json,
+        ..Default::default()
+      },
+    )?;
+  }
+  Doctor::new(ctx).run(json)
 }
 
 struct Doctor<'a> {
@@ -32,8 +46,10 @@ impl<'a> Doctor<'a> {
     }
   }
 
-  fn run(mut self) -> Result<()> {
-    println!("Checking environment...\n");
+  fn run(mut self, json: bool) -> Result<()> {
+    if !json {
+      println!("Checking environment...\n");
+    }
 
     let checks: [&dyn DoctorCheck; 7] = [
       &RepositoryCheck,
@@ -45,16 +61,24 @@ impl<'a> Doctor<'a> {
       &SecretsCheck,
     ];
 
+    let mut reports = Vec::with_capacity(checks.len());
     for check in checks {
       let report = check.run(&self)?;
       self.issues += report.issues;
       if report.failed() {
         self.failed_checks += 1;
       }
-      report.print();
+      if !json {
+        report.print();
+      }
+      reports.push(report);
     }
 
-    println!();
+    if json {
+      println!("{}", serde_json::to_string_pretty(&reports)?);
+    } else {
+      println!();
+    }
 
     if self.issues > 0 {
       bail!(
@@ -66,7 +90,9 @@ impl<'a> Doctor<'a> {
       );
     }
 
-    success("All checks passed");
+    if !json {
+      success("All checks passed");
+    }
     Ok(())
   }
 
@@ -92,16 +118,19 @@ trait DoctorCheck {
   fn run(&self, doctor: &Doctor<'_>) -> Result<CheckReport>;
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
 enum CheckStatus {
   Ok,
   Fail,
 }
 
+#[derive(Serialize)]
 struct CheckReport {
   name: &'static str,
   status: CheckStatus,
   issues: usize,
+  #[serde(rename = "detail")]
   extra: Option<String>,
   hint: Option<String>,
 }

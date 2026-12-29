@@ -1,16 +1,19 @@
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
+use dialoguer::Select;
 use std::{
   collections::BTreeSet,
   fs,
+  io::IsTerminal,
   path::{Path, PathBuf},
 };
 use tildr_core::{
   context::Context,
   pick::{PickMode, target as pick_target},
 };
+use tildr_crypto::{EncryptManifest, detect_gpg_available};
 use tildr_fs::{
-  paths::resolve_home_path,
-  symlink::{create_symlink, is_symlink, is_symlink_to},
+  paths::{relative_to_home, resolve_home_path},
+  symlink::{create_symlink, is_symlink, is_symlink_to, is_symlink_within},
   utils::remove_file_or_dir,
 };
 use tildr_repo::ignore::IgnoreMatcher;
@@ -18,6 +21,8 @@ use tildr_ui::{
   color::Colorize,
   icons,
   output::{ActionLog, SummaryKind, print_actions, print_summary},
+  prompt::MinimalTheme,
+  warn,
 };
 use tildr_utils::fs::move_file;
 use walkdir::WalkDir;
@@ -26,8 +31,12 @@ use crate::profile::{
   COMMON_PROFILE, DEFAULT_PROFILE, Profiles, normalize_profile_name, profile_dir,
   validate_profile_component,
 };
-use crate::utils::{auto_commit::auto_commit_dry_run, tildrignore};
+use crate::utils::{
+  auto_commit::auto_commit_dry_run, secret_scan::secret_reason, secrets::add_to_gitignore,
+  tildrignore,
+};
 
+#[derive(Default)]
 pub struct AddArgs {
   pub paths: Option<Vec<String>>,
   pub profile: Option<String>,
@@ -35,6 +44,10 @@ pub struct AddArgs {
   pub quiet: bool,
   pub force: bool,
   pub nolink: bool,
+  /// Encrypt every added file.
+  pub secret: bool,
+  /// Do not ask about files that look like secrets.
+  pub allow_secrets: bool,
 }
 
 fn resolve_profile(ctx: &Context, profile: &Option<String>) -> Result<String> {
@@ -90,6 +103,10 @@ pub fn run(ctx: &Context, args: AddArgs) -> Result<()> {
   if !args.force {
     reject_existing_sources(ctx, &files, &profile_name)?;
   }
+  let secrets = choose_secrets(ctx, &files, &args)?;
+  if !secrets.is_empty() && !args.dry_run && !detect_gpg_available() {
+    bail!("gpg not found in PATH. Nothing was changed. Install gnupg to encrypt secrets.");
+  }
 
   let mut actions = Vec::new();
   let mut added = 0;
@@ -117,13 +134,14 @@ pub fn run(ctx: &Context, args: AddArgs) -> Result<()> {
     crate::apply::run(
       ctx,
       crate::apply::ApplyArgs {
-        check: false,
-        dry_run: false,
-        force: false,
-        verbose: false,
         quiet: true,
+        ..Default::default()
       },
     )?;
+  }
+
+  if !secrets.is_empty() && !args.dry_run {
+    protect_secrets(ctx, &secrets, &profile_name)?;
   }
 
   auto_commit_dry_run(
@@ -133,6 +151,96 @@ pub fn run(ctx: &Context, args: AddArgs) -> Result<()> {
   );
 
   Ok(())
+}
+
+/// HOME paths to encrypt: all of them with `--secret`, or the ones that look like
+/// secrets when the user agrees. Asks before anything is moved.
+fn choose_secrets(ctx: &Context, files: &BTreeSet<PathBuf>, args: &AddArgs) -> Result<Vec<String>> {
+  if args.allow_secrets {
+    return Ok(Vec::new());
+  }
+
+  let registered = EncryptManifest::new(&ctx.repo_path).entries()?;
+  let mut found = Vec::new();
+  for file in files {
+    let relative = to_relative(ctx, file)?;
+    // Files that Tildr already links were decided on when they were added.
+    if (!args.secret && is_symlink_within(file, &ctx.repo_path))
+      || registered.iter().any(|secret| relative.starts_with(secret))
+    {
+      continue;
+    }
+    if args.secret {
+      found.push((relative, ""));
+    } else if let Some(reason) = secret_reason(&relative, file) {
+      found.push((relative, reason));
+    }
+  }
+
+  let names = |found: &[(PathBuf, &str)]| -> Vec<String> {
+    found
+      .iter()
+      .map(|(relative, _)| relative.display().to_string())
+      .collect()
+  };
+  if found.is_empty() || args.secret {
+    return Ok(names(&found));
+  }
+
+  warn("These files look like secrets, and Git would store them in plaintext:");
+  for (relative, reason) in &found {
+    println!("  ~/{} ({reason})", relative.display());
+  }
+  if args.dry_run {
+    return Ok(Vec::new());
+  }
+  if !std::io::stdin().is_terminal() {
+    bail!(
+      "Nothing was changed. Use --secret to encrypt the files, or --allow-secrets to add them as they are."
+    );
+  }
+
+  // An unlinked file is not in HOME, where the encrypted bundle reads from.
+  let mut choices = vec!["Cancel", "Add without encrypting"];
+  if !args.nolink {
+    choices.insert(1, "Add and encrypt them");
+  }
+  let choice = Select::with_theme(&MinimalTheme)
+    .with_prompt("What should Tildr do?")
+    .items(&choices)
+    .default(0)
+    .interact_opt()?
+    .map(|index| choices[index]);
+  match choice {
+    Some("Add and encrypt them") => Ok(names(&found)),
+    Some("Add without encrypting") => Ok(Vec::new()),
+    _ => bail!("Nothing was changed."),
+  }
+}
+
+/// Hide the sources from Git before encrypting, so that a failure cannot end in
+/// a commit with plaintext.
+fn protect_secrets(ctx: &Context, secrets: &[String], profile_name: &str) -> Result<()> {
+  let root = profile_dir(&ctx.repo_path, profile_name);
+  let sources: Vec<String> = secrets
+    .iter()
+    .map(|secret| {
+      let source = root.join(secret);
+      source
+        .strip_prefix(&ctx.repo_path)
+        .unwrap_or(&source)
+        .display()
+        .to_string()
+    })
+    .collect();
+  add_to_gitignore(&ctx.repo_path, &sources)?;
+
+  crate::secret::register(ctx, secrets).with_context(|| {
+    format!(
+      "the files were added but not encrypted, and Git ignores them. Run `tildr secret add` for: {}",
+      secrets.join(", ")
+    )
+  })
 }
 
 /// Expand the targets into the files to add, without duplicates.
@@ -289,7 +397,7 @@ fn process_add_file(
 }
 
 fn to_relative(ctx: &Context, path: &Path) -> Result<PathBuf> {
-  Ok(path.strip_prefix(&ctx.home_path)?.to_path_buf())
+  relative_to_home(path, &ctx.home_path)
 }
 
 struct AddTarget {

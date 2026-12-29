@@ -40,6 +40,7 @@ fn apply_no_repo_returns_ok() {
       force: false,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   );
   assert!(result.is_ok());
@@ -63,6 +64,7 @@ fn apply_dry_run_creates_nothing() {
       force: false,
       verbose: false,
       quiet: false,
+      ..Default::default()
     },
   )
   .unwrap();
@@ -90,6 +92,7 @@ fn apply_creates_symlink_for_new_file() {
       force: false,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   )
   .unwrap();
@@ -124,6 +127,7 @@ fn apply_prefers_active_profile_over_common() {
       force: false,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   )
   .unwrap();
@@ -152,6 +156,7 @@ fn apply_uses_common_when_no_profile_is_active() {
       force: false,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   )
   .unwrap();
@@ -184,6 +189,7 @@ fn apply_update_broken_symlink() {
       force: false,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   )
   .unwrap();
@@ -216,6 +222,7 @@ fn apply_skips_regular_file_without_force() {
       force: false,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   )
   .unwrap();
@@ -246,6 +253,7 @@ fn apply_force_replaces_regular_file() {
       force: true,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   )
   .unwrap();
@@ -279,6 +287,7 @@ fn apply_check_passes_when_links_are_correct() {
       force: false,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   );
 
@@ -304,6 +313,7 @@ fn apply_check_fails_when_link_is_missing() {
       force: false,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   );
 
@@ -331,6 +341,7 @@ fn apply_check_fails_on_regular_file_without_replacing_it() {
       force: true,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   );
 
@@ -363,6 +374,7 @@ fn apply_removes_link_for_inactive_only_file() {
       force: false,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   )
   .unwrap();
@@ -393,6 +405,7 @@ fn apply_check_reports_link_for_inactive_only_file() {
       force: false,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   );
 

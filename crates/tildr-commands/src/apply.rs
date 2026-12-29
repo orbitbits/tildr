@@ -3,7 +3,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use anyhow::{Result, bail};
+use serde::Serialize;
 use tildr_core::context::Context;
+use tildr_domain::HookEvent;
 use tildr_fs::{
   symlink::{create_symlink, is_symlink, is_symlink_to, is_symlink_within, reaches_through_parent},
   utils::remove_file_or_dir,
@@ -15,6 +17,7 @@ use tildr_ui::{
 use tildr_utils::ops::discard;
 
 use crate::{
+  hook,
   profile::Profiles,
   utils::{
     local_state::LocalState,
@@ -22,12 +25,28 @@ use crate::{
   },
 };
 
+#[derive(Default)]
 pub struct ApplyArgs {
   pub check: bool,
   pub dry_run: bool,
   pub force: bool,
   pub verbose: bool,
   pub quiet: bool,
+  /// With `check`, print the problems as JSON.
+  pub json: bool,
+  pub no_hooks: bool,
+}
+
+#[derive(Serialize)]
+struct CheckResult {
+  checked: usize,
+  issues: Vec<CheckIssue>,
+}
+
+#[derive(Serialize)]
+struct CheckIssue {
+  filepath: String,
+  problem: String,
 }
 
 pub fn run(ctx: &Context, args: ApplyArgs) -> Result<()> {
@@ -210,7 +229,22 @@ pub fn run(ctx: &Context, args: ApplyArgs) -> Result<()> {
     }
   }
 
-  print_actions(&actions, args.quiet);
+  if args.json {
+    let result = CheckResult {
+      checked: up_to_date + check_issues,
+      issues: actions
+        .iter()
+        .map(|issue| CheckIssue {
+          filepath: format!("~/{}", issue.file),
+          problem: issue.action.to_lowercase(),
+        })
+        .collect(),
+    };
+    println!("{}", serde_json::to_string_pretty(&result)?);
+  }
+  let quiet = args.quiet || args.json;
+
+  print_actions(&actions, quiet);
 
   print_summary(
     if args.check {
@@ -227,7 +261,7 @@ pub fn run(ctx: &Context, args: ApplyArgs) -> Result<()> {
       }
     },
     args.dry_run,
-    args.quiet,
+    quiet,
   );
 
   if args.check && check_issues > 0 {
@@ -236,6 +270,11 @@ pub fn run(ctx: &Context, args: ApplyArgs) -> Result<()> {
       check_issues,
       if check_issues == 1 { " is" } else { "s are" }
     );
+  }
+
+  let changed = created + updated + removed > 0;
+  if changed && !args.check && !args.dry_run && !args.no_hooks {
+    hook::trigger(ctx, HookEvent::Apply, args.quiet);
   }
 
   Ok(())

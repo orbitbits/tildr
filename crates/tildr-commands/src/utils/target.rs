@@ -3,7 +3,9 @@ use console::style;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use tildr_core::context::Context;
-use tildr_fs::paths::{current_dir_under_home, normalize_lexically, resolve_home_path};
+use tildr_fs::paths::{
+  current_dir_under_home, normalize_lexically, relative_to_home, resolve_home_path,
+};
 use tildr_repo::{ManagedEntry, scatildr_repo};
 
 use crate::profile::{
@@ -134,7 +136,7 @@ pub fn scan_effective_entries(ctx: &Context) -> Result<Vec<ManagedEntry>> {
 }
 
 pub fn to_relative(ctx: &Context, path: &Path) -> Result<PathBuf> {
-  Ok(path.strip_prefix(&ctx.home_path)?.to_path_buf())
+  relative_to_home(path, &ctx.home_path)
 }
 
 /// Resolve a logical file path to a physical `ManagedEntry`, following the
@@ -317,6 +319,29 @@ pub fn logical_home_candidates(ctx: &Context, target: &str) -> Result<Vec<PathBu
     }
   }
   Ok(relatives)
+}
+
+/// HOME-relative path of a target that does not have to be managed.
+pub fn logical_path(ctx: &Context, target: &str) -> Result<PathBuf> {
+  let (target, _) = normalize_storage_target(ctx, target);
+  let candidates = logical_home_candidates(ctx, &target)?;
+  let entries = scan_all_entries(ctx)?;
+
+  candidates
+    .iter()
+    .find(|candidate| {
+      entries
+        .iter()
+        .any(|entry| entry.relative.starts_with(candidate))
+    })
+    .or_else(|| {
+      candidates
+        .iter()
+        .find(|candidate| ctx.home_path.join(candidate).symlink_metadata().is_ok())
+    })
+    .or(candidates.first())
+    .cloned()
+    .ok_or_else(|| anyhow::anyhow!("Target is outside HOME: {target}"))
 }
 
 pub fn resolve_target(

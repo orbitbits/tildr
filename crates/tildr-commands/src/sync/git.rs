@@ -1,7 +1,8 @@
 use anyhow::{Result, bail};
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 use tildr_core::{config::Git, constants::APP_NAME};
+use tildr_crypto::GpgIntegration;
 
 use super::output::command_failure;
 use super::scenario::{MergeCheck, parse_conflicted_files, parse_upstream_ref};
@@ -239,6 +240,23 @@ impl<'a> RepoGit<'a> {
     self.check(args, "git push failed")
   }
 
+  /// Identity of the committed encrypted bundle, if there is one.
+  pub(super) fn stored_bundle(&self) -> Option<String> {
+    let bundle = GpgIntegration::tracked_files()[0];
+    let output = self
+      .output([
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        &format!("HEAD:{bundle}"),
+      ])
+      .ok()?;
+    output
+      .status
+      .success()
+      .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+  }
+
   pub(super) fn merge_abort(&self) -> Result<()> {
     self.check(["merge", "--abort"], "git merge abort failed")
   }
@@ -274,7 +292,7 @@ impl<'a> RepoGit<'a> {
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
   {
-    let mut command = Command::new("git");
+    let mut command = tildr_git::git_command();
     command.arg(format!(
       "--git-dir={}",
       self.repo_path.join(".git").display()

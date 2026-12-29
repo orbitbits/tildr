@@ -16,6 +16,18 @@ pub enum BundleState {
   Incomplete(Vec<String>),
 }
 
+/// One registered file, compared with the bundle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryState {
+  Current,
+  /// HOME has another version.
+  Changed,
+  /// Not in HOME.
+  Missing,
+  /// The bundle does not hold its content.
+  NotEncrypted,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Change {
   New,
@@ -92,6 +104,31 @@ impl DecryptedBundle {
       change,
     });
     Ok(())
+  }
+
+  /// State of a registered entry, which may be a directory.
+  pub fn entry_state(&self, entry: &str) -> EntryState {
+    let lost = self
+      .missing
+      .iter()
+      .chain(&self.link_only)
+      .any(|path| path.starts_with(entry));
+    let has = |change: Change| {
+      self
+        .files
+        .iter()
+        .any(|file| file.change == change && file.relative.starts_with(entry))
+    };
+
+    if lost {
+      EntryState::NotEncrypted
+    } else if has(Change::Conflict) {
+      EntryState::Changed
+    } else if has(Change::New) {
+      EntryState::Missing
+    } else {
+      EntryState::Current
+    }
   }
 
   /// Files whose content in HOME differs from the bundle.

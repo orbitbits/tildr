@@ -11,7 +11,8 @@ EXAMPLES:
   tildr add $HOME/.config/starship.toml
   tildr add .config/nvim/init.vim .config/nvim/lua/plugins.lua
   tildr add .config/nvim/init.vim --quiet
-  tildr add .bashrc --profile linux\n"
+  tildr add .bashrc --profile linux
+  tildr add .netrc --secret\n"
 )]
 pub struct Command {
   /// Path(s) to file(s) or directory(s) in HOME to be managed
@@ -37,4 +38,12 @@ pub struct Command {
   /// Replace an existing source in the target profile
   #[arg(short, long)]
   pub force: bool,
+
+  /// Encrypt the files and keep their plaintext out of Git
+  #[arg(long, conflicts_with_all = ["nolink", "allow_secrets"])]
+  pub secret: bool,
+
+  /// Add files that look like secrets without encrypting them
+  #[arg(long)]
+  pub allow_secrets: bool,
 }

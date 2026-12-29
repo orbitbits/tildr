@@ -30,7 +30,7 @@ impl Groups {
     tildr_dir(&ctx.repo_path).join("groups.json")
   }
 
-  fn load(ctx: &Context) -> Result<Self> {
+  pub(crate) fn load(ctx: &Context) -> Result<Self> {
     let path = Self::path(ctx);
     if !path.exists() {
       return Ok(Self::default());

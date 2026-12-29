@@ -6,17 +6,25 @@ use self::git::RepoGit;
 use self::output::{print_conflict_message, print_dry_run};
 use self::scenario::{MergeCheck, SyncScenario, classify_sync_scenario, plural};
 use anyhow::{Result, bail};
+use std::io::IsTerminal;
 use tildr_core::{constants::APP_NAME, context::Context};
 use tildr_crypto::{BundleState, EncryptManifest, GpgIntegration, detect_gpg_available};
+use tildr_domain::HookEvent;
 use tildr_git::GitIntegration;
 use tildr_ui::{success, warn};
+use tildr_utils::confirm::confirm;
 
-use crate::utils::{local_state::LocalState, secrets::ignore_secret_sources};
+use crate::{
+  hook,
+  utils::{local_state::LocalState, secrets::ignore_secret_sources},
+};
 
+#[derive(Default)]
 pub struct SyncArgs {
   pub dry_run: bool,
   pub quiet: bool,
   pub force: bool,
+  pub no_hooks: bool,
 }
 
 pub fn run(ctx: &Context, args: SyncArgs) -> Result<()> {
@@ -73,6 +81,8 @@ pub fn run(ctx: &Context, args: SyncArgs) -> Result<()> {
     LocalState::record_existing_links(ctx)?;
   }
 
+  let bundle_before = git.stored_bundle();
+
   match scenario {
     SyncScenario::UpToDate => {
       if !args.quiet {
@@ -92,7 +102,7 @@ pub fn run(ctx: &Context, args: SyncArgs) -> Result<()> {
     }
     SyncScenario::PullOnly { remote_ahead } => {
       git.fast_forward_merge(&tracking.upstream_ref())?;
-      apply_after_pull(ctx, args.quiet)?;
+      after_pull(ctx, &args, bundle_before.as_deref())?;
 
       if !args.quiet {
         success(&format!(
@@ -118,7 +128,7 @@ pub fn run(ctx: &Context, args: SyncArgs) -> Result<()> {
           return Err(err);
         }
 
-        apply_after_pull(ctx, args.quiet)?;
+        after_pull(ctx, &args, bundle_before.as_deref())?;
 
         let pushed = git.count_commits(&format!("{}..HEAD", tracking.upstream_ref()))?;
         git.push(&tracking, args.force)?;
@@ -175,17 +185,46 @@ fn prepare_auto_commit(
   Ok(true)
 }
 
-fn apply_after_pull(ctx: &Context, quiet: bool) -> Result<()> {
+fn after_pull(ctx: &Context, args: &SyncArgs, bundle_before: Option<&str>) -> Result<()> {
   crate::apply::run(
     ctx,
     crate::apply::ApplyArgs {
-      check: false,
-      dry_run: false,
-      force: false,
-      verbose: false,
-      quiet,
+      quiet: args.quiet,
+      no_hooks: args.no_hooks,
+      ..Default::default()
     },
-  )
+  )?;
+
+  let bundle = RepoGit::new(&ctx.repo_path).stored_bundle();
+  if bundle.is_some() && bundle.as_deref() != bundle_before {
+    offer_decryption(ctx, args.quiet)?;
+  }
+  if !args.no_hooks {
+    hook::trigger(ctx, HookEvent::Sync, args.quiet);
+  }
+  Ok(())
+}
+
+/// Another machine changed the secrets. HOME still has the old versions, and
+/// encrypting them again would replace the new ones.
+fn offer_decryption(ctx: &Context, quiet: bool) -> Result<()> {
+  let interactive = !quiet && std::io::stdin().is_terminal() && detect_gpg_available();
+  if interactive
+    && confirm(
+      false,
+      "Another machine changed the encrypted secrets. Decrypt them now? [y/N]: ",
+    )
+    .is_ok()
+  {
+    if let Err(err) = crate::secret::decrypt_bundle(ctx, false) {
+      warn(&format!("The secrets were not restored: {err:#}"));
+    }
+    return Ok(());
+  }
+  warn(&format!(
+    "The encrypted secrets changed on another machine. Run `{APP_NAME} secret decrypt` before editing them here."
+  ));
+  Ok(())
 }
 
 /// Rebuild the encrypted bundle when a registered file changed on this machine.

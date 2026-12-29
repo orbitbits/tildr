@@ -46,7 +46,7 @@ fn choosing_a_profile_does_not_change_the_shared_file() {
   );
 
   let set = ProfileMode::Set {
-    name: "home".to_string(),
+    name: Some("home".to_string()),
   };
   profile::run(&ctx, &set).unwrap();
   let stored: serde_json::Value =

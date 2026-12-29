@@ -12,7 +12,7 @@ use tildr_fs::{
 };
 use tildr_utils::fs::{ensure_local_files_ignored, tildr_dir};
 
-use crate::bundle::{BundleState, DecryptedBundle, StagingDir};
+use crate::bundle::{BundleState, DecryptedBundle, EntryState, StagingDir};
 
 /// Bundles without a format stored the symlink of a managed file instead of its
 /// content. Format 2 always stores the content.
@@ -208,33 +208,56 @@ impl GpgIntegration {
 
   /// Whether the bundle reflects the registered files in HOME.
   pub fn bundle_state(&self, entries: &[String], home_path: &Path) -> Result<BundleState> {
-    let missing: Vec<String> = entries
+    let states = self.entry_states(entries, home_path)?;
+    let missing: Vec<String> = states
       .iter()
-      .filter(|entry| !home_path.join(entry).exists())
-      .cloned()
+      .filter(|(_, state)| *state == EntryState::Missing)
+      .map(|(entry, _)| entry.clone())
       .collect();
-    if !missing.is_empty() {
-      return Ok(BundleState::Incomplete(missing));
-    }
 
-    let Ok(bundle) = fs::metadata(self.bundle_path()) else {
-      return Ok(BundleState::Stale);
-    };
-    if !self.has_current_format()
-      && entries
-        .iter()
-        .any(|entry| is_symlink(&home_path.join(entry)))
+    Ok(if !missing.is_empty() {
+      BundleState::Incomplete(missing)
+    } else if states
+      .iter()
+      .all(|(_, state)| *state == EntryState::Current)
     {
-      return Ok(BundleState::Stale);
-    }
+      BundleState::Current
+    } else {
+      BundleState::Stale
+    })
+  }
 
-    let encrypted_at = bundle.modified()?;
+  /// State of each registered file, from dates and without decrypting.
+  pub fn entry_states(
+    &self,
+    entries: &[String],
+    home_path: &Path,
+  ) -> Result<Vec<(String, EntryState)>> {
+    let encrypted_at = match fs::metadata(self.bundle_path()) {
+      Ok(bundle) => Some(bundle.modified()?),
+      Err(_) => None,
+    };
+    let current_format = self.has_current_format();
+
+    let mut states = Vec::with_capacity(entries.len());
     for entry in entries {
-      if modified_after(&home_path.join(entry), encrypted_at)? {
-        return Ok(BundleState::Stale);
-      }
+      let path = home_path.join(entry);
+      let state = if !path.exists() {
+        EntryState::Missing
+      } else if let Some(encrypted_at) = encrypted_at
+        && (current_format || !is_symlink(&path))
+      {
+        if modified_after(&path, encrypted_at)? {
+          EntryState::Changed
+        } else {
+          EntryState::Current
+        }
+      } else {
+        EntryState::NotEncrypted
+      };
+      states.push((entry.clone(), state));
     }
-    Ok(BundleState::Current)
+    Ok(states)
   }
 
   /// Force the next sync to rebuild the bundle.

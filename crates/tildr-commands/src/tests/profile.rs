@@ -211,6 +211,7 @@ fn profile_rename_updates_name_description_and_active_profile() {
     "linux".to_string(),
     ProfileDef {
       description: Some("Linux dotfiles".to_string()),
+      ..Default::default()
     },
   );
   profiles.save(&ctx).unwrap();
@@ -260,6 +261,7 @@ fn profile_rename_preserves_description_without_override() {
     "linux".to_string(),
     ProfileDef {
       description: Some("Linux dotfiles".to_string()),
+      ..Default::default()
     },
   );
   profiles.save(&ctx).unwrap();
@@ -347,7 +349,7 @@ fn profile_set_relinks_home_to_active_variant() {
   run(
     &ctx,
     &ProfileMode::Set {
-      name: "linux".to_string(),
+      name: Some("linux".to_string()),
     },
   )
   .unwrap();
@@ -385,6 +387,7 @@ fn profile_unset_relinks_home_to_common_variant() {
       force: false,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   )
   .unwrap();
@@ -698,6 +701,7 @@ fn profiles_file_omits_the_local_choice() {
 fn profile_def_serialization() {
   let def = ProfileDef {
     description: Some("My profile".to_string()),
+    ..Default::default()
   };
   let json = serde_json::to_string(&def).unwrap();
   assert!(json.contains("My profile"));

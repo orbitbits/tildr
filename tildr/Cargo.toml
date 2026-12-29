@@ -26,3 +26,6 @@ tildr-commands = { workspace = true }
 clap = { workspace = true }
 anyhow = { workspace = true }
 libc = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

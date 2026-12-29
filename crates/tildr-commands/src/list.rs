@@ -27,6 +27,7 @@ struct ExportFile {
   files: Vec<String>,
 }
 
+#[derive(Default)]
 pub struct ListArgs {
   pub tree: bool,
   pub long: bool,
@@ -34,11 +35,15 @@ pub struct ListArgs {
   pub export: Option<String>,
   pub import: Option<String>,
   pub less: bool,
+  pub json: bool,
   pub profile: Option<String>,
 }
 
 pub fn run(ctx: &Context, args: ListArgs) -> Result<()> {
   if !ctx.repo_path.exists() {
+    if args.json {
+      anyhow::bail!("Repository not initialized. Run `tildr init` first.");
+    }
     info("Repository not initialized. Run `tildr init` first.");
     return Ok(());
   }
@@ -53,7 +58,7 @@ pub fn run(ctx: &Context, args: ListArgs) -> Result<()> {
 
   let entries = scan_all_entries_with_profile(ctx)?;
 
-  if entries.is_empty() {
+  if entries.is_empty() && !args.json {
     info("No managed files. Run `tildr add <file>` to start.");
     return Ok(());
   }
@@ -82,6 +87,10 @@ pub fn run(ctx: &Context, args: ListArgs) -> Result<()> {
     effective_entries(&ctx.repo_path, &profiles, &by_filepath)
   };
   entries_to_show.sort_by(|left, right| left.filepath.cmp(&right.filepath));
+
+  if args.json {
+    return print_json(ctx, &entries_to_show, &by_filepath);
+  }
 
   if entries_to_show.is_empty() {
     if args.profile.is_some() {
@@ -113,6 +122,42 @@ pub fn run(ctx: &Context, args: ListArgs) -> Result<()> {
     print!("{}", buf);
   }
 
+  Ok(())
+}
+
+#[derive(Serialize)]
+struct ListedFile {
+  filepath: String,
+  profile: String,
+  source: String,
+  size: u64,
+  /// Other profiles with a variant of the file.
+  variants: Vec<String>,
+}
+
+fn print_json(
+  ctx: &Context,
+  entries: &[ManagedEntryProfile],
+  by_filepath: &HashMap<PathBuf, Vec<ManagedEntryProfile>>,
+) -> Result<()> {
+  let mut files = Vec::with_capacity(entries.len());
+  for entry in entries {
+    let variants: BTreeSet<String> = by_filepath
+      .get(&entry.filepath)
+      .into_iter()
+      .flatten()
+      .filter(|variant| variant.profile != entry.profile)
+      .map(|variant| variant.profile.clone())
+      .collect();
+    files.push(ListedFile {
+      filepath: home_display(&entry.filepath),
+      profile: entry.profile.clone(),
+      source: repo_display(ctx, &entry.repo_path),
+      size: fs::metadata(&entry.repo_path)?.len(),
+      variants: variants.into_iter().collect(),
+    });
+  }
+  println!("{}", serde_json::to_string_pretty(&files)?);
   Ok(())
 }
 

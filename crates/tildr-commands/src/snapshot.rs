@@ -3,7 +3,6 @@ use console::style;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
-use std::process::Command as StdCommand;
 use tildr_core::context::Context;
 use tildr_fs::paths::expand_home;
 
@@ -57,7 +56,7 @@ pub fn run(ctx: &Context, output: &Option<String>) -> Result<()> {
 }
 
 fn get_remote_url(repo_path: &Path) -> Option<String> {
-  let output = StdCommand::new("git")
+  let output = tildr_git::git_command()
     .args(["remote", "get-url", "origin"])
     .current_dir(repo_path)
     .output()

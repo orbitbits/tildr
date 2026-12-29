@@ -7,6 +7,7 @@ use clap::{Args, Subcommand};
 EXAMPLES:
   tildr secret add ~/.ssh/id_rsa
   tildr secret list
+  tildr secret status
   tildr secret encrypt
   tildr secret decrypt\n"
 )]
@@ -32,6 +33,16 @@ pub enum CliSecretMode {
 
   /// List all registered sensitive files
   List,
+
+  /// Show which registered files changed, are missing or are not encrypted yet
+  Status {
+    /// Print the result as JSON
+    #[arg(long)]
+    json: bool,
+    /// Decrypt the bundle and compare contents instead of dates
+    #[arg(long)]
+    verify: bool,
+  },
 
   /// Re-encrypt all registered files into the bundle
   Encrypt,

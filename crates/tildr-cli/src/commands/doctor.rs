@@ -4,7 +4,16 @@ use clap::Args;
 #[command(
   about = "Check the health of the Tildr environment and detect issues",
   after_help = "\
-EXAMPLE:
-  tildr doctor\n"
+EXAMPLES:
+  tildr doctor
+  tildr doctor --fix
+  tildr doctor --json\n"
 )]
-pub struct Command;
+pub struct Command {
+  /// Repair missing, outdated and orphaned links before checking
+  #[arg(long)]
+  pub fix: bool,
+  /// Print the result as JSON
+  #[arg(long)]
+  pub json: bool,
+}

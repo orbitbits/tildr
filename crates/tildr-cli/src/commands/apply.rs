@@ -6,7 +6,9 @@ use clap::Args;
   after_help = "\
 EXAMPLE:
   tildr apply
-  tildr apply --check\n"
+  tildr apply --check
+  tildr apply --check --json
+  tildr apply --no-hooks\n"
 )]
 pub struct Command {
   /// Check whether all managed files are correctly linked without making changes
@@ -28,4 +30,12 @@ pub struct Command {
   /// Replace conflicting regular files or directories in HOME
   #[arg(short, long)]
   pub force: bool,
+
+  /// Print the result of --check as JSON
+  #[arg(long, requires = "check")]
+  pub json: bool,
+
+  /// Do not run the hooks of the repository
+  #[arg(long)]
+  pub no_hooks: bool,
 }

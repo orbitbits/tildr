@@ -36,6 +36,7 @@ fn args(path: &Path, profile: &str) -> AddArgs {
     quiet: true,
     force: false,
     nolink: false,
+    ..Default::default()
   }
 }
 

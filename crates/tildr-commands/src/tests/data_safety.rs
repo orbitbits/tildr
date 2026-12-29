@@ -95,6 +95,7 @@ impl Fixture {
         quiet: true,
         force: false,
         nolink,
+        ..Default::default()
       },
     )
   }
@@ -108,6 +109,7 @@ impl Fixture {
         force: false,
         verbose: false,
         quiet: true,
+        ..Default::default()
       },
     )
   }
@@ -398,6 +400,7 @@ fn apply_force_keeps_a_file_reached_through_a_linked_directory() {
       force: true,
       verbose: false,
       quiet: true,
+      ..Default::default()
     },
   )
   .unwrap();

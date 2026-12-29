@@ -1,10 +1,18 @@
-use super::{CliCommands, info::CliInfoMode, secret::CliSecretMode};
+use super::{
+  CliCommands,
+  backup::CliBackupMode,
+  config::CliConfigMode,
+  hook::{CliHookEvent, CliHookMode},
+  info::CliInfoMode,
+  secret::CliSecretMode,
+};
 use crate::commands::{
   exclude::CliExcludeMode, git::CliGitMode, group::CliGroupMode, profile::CliProfileMode,
   repo::CliRepoMode,
 };
 use tildr_domain::{
-  Commands, ExcludeMode, GitMode, GroupMode, InfoMode, ProfileMode, RepoMode, SecretMode,
+  BackupMode, Commands, ConfigMode, ExcludeMode, GitMode, GroupMode, HookEvent, HookMode, InfoMode,
+  ProfileMode, RepoMode, SecretMode,
 };
 
 impl From<CliCommands> for Commands {
@@ -24,6 +32,8 @@ impl From<CliCommands> for Commands {
         dry_run: cmd.dry_run,
         quiet: cmd.quiet,
         nolink: cmd.nolink,
+        secret: cmd.secret,
+        allow_secrets: cmd.allow_secrets,
       },
 
       CliCommands::Restore(cmd) => Commands::Restore {
@@ -51,6 +61,7 @@ impl From<CliCommands> for Commands {
         export: cmd.export,
         import: cmd.import,
         less: cmd.less,
+        json: cmd.json,
         profile: cmd.profile,
       },
 
@@ -60,6 +71,8 @@ impl From<CliCommands> for Commands {
         force: cmd.force,
         verbose: cmd.verbose,
         quiet: cmd.quiet,
+        json: cmd.json,
+        no_hooks: cmd.no_hooks,
       },
 
       CliCommands::Repo(cmd) => Commands::Repo {
@@ -88,7 +101,10 @@ impl From<CliCommands> for Commands {
         profile: cmd.profile,
       },
 
-      CliCommands::Doctor(_) => Commands::Doctor,
+      CliCommands::Doctor(cmd) => Commands::Doctor {
+        fix: cmd.fix,
+        json: cmd.json,
+      },
 
       CliCommands::Edit(cmd) => Commands::Edit {
         target: cmd.target,
@@ -100,6 +116,7 @@ impl From<CliCommands> for Commands {
           CliSecretMode::Add { file } => SecretMode::Add { file },
           CliSecretMode::Remove { file } => SecretMode::Remove { file },
           CliSecretMode::List => SecretMode::List,
+          CliSecretMode::Status { json, verify } => SecretMode::Status { json, verify },
           CliSecretMode::Encrypt => SecretMode::Encrypt,
           CliSecretMode::Decrypt { force } => SecretMode::Decrypt { force },
         },
@@ -117,6 +134,7 @@ impl From<CliCommands> for Commands {
         dry_run: cmd.dry_run,
         quiet: cmd.quiet,
         force: cmd.force,
+        no_hooks: cmd.no_hooks,
       },
       CliCommands::Del(cmd) => Commands::Del {
         target: cmd.target,
@@ -148,9 +166,17 @@ impl From<CliCommands> for Commands {
         },
       },
       CliCommands::Open(_) => Commands::Open,
-      CliCommands::Stats(_) => Commands::Stats,
-      CliCommands::Backup(cmd) => Commands::Backup { output: cmd.output },
-      CliCommands::Suggest(_) => Commands::Suggest,
+      CliCommands::Stats(cmd) => Commands::Stats { json: cmd.json },
+      CliCommands::Backup(cmd) => Commands::Backup {
+        mode: match cmd.mode {
+          None => BackupMode::Create { output: cmd.output },
+          Some(CliBackupMode::List) => BackupMode::List,
+          Some(CliBackupMode::Restore { file, to, force }) => {
+            BackupMode::Restore { file, to, force }
+          }
+        },
+      },
+      CliCommands::Suggest(cmd) => Commands::Suggest { add: cmd.add },
       CliCommands::Snapshot(cmd) => Commands::Snapshot { output: cmd.output },
       CliCommands::SourcePath(cmd) => Commands::SourcePath {
         target: cmd.target,
@@ -191,11 +217,84 @@ impl From<CliCommands> for Commands {
             to,
             description,
           },
-          CliProfileMode::List { long, less, name } => ProfileMode::List { long, less, name },
-          CliProfileMode::Set { name } => ProfileMode::Set { name },
+          CliProfileMode::List {
+            long,
+            less,
+            json,
+            name,
+          } => ProfileMode::List {
+            long,
+            less,
+            json,
+            name,
+          },
+          CliProfileMode::Set { name, auto: _ } => ProfileMode::Set { name },
+          CliProfileMode::Match {
+            name,
+            host,
+            os,
+            env,
+            clear,
+          } => ProfileMode::Match {
+            name,
+            host,
+            os,
+            env,
+            clear,
+          },
           CliProfileMode::Unset => ProfileMode::Unset,
           CliProfileMode::Current => ProfileMode::Current,
           CliProfileMode::Migrate { dry_run } => ProfileMode::Migrate { dry_run },
+        },
+      },
+      CliCommands::Diff(cmd) => Commands::Diff {
+        target: cmd.target,
+        profiles: cmd.profiles,
+        less: cmd.less,
+      },
+      CliCommands::Adopt(cmd) => Commands::Adopt {
+        targets: cmd.targets,
+        all: cmd.all,
+        dry_run: cmd.dry_run,
+        force: cmd.force,
+      },
+      CliCommands::Prune(cmd) => Commands::Prune {
+        dry_run: cmd.dry_run,
+        deep: cmd.deep,
+      },
+      CliCommands::Undo(cmd) => Commands::Undo {
+        dry_run: cmd.dry_run,
+        force: cmd.force,
+      },
+      CliCommands::Log(cmd) => Commands::Log {
+        target: cmd.target,
+        limit: cmd.limit,
+        patch: cmd.patch,
+        less: cmd.less,
+      },
+      CliCommands::Why(cmd) => Commands::Why {
+        target: cmd.target,
+        json: cmd.json,
+      },
+      CliCommands::Config(cmd) => Commands::Config {
+        mode: match cmd.mode {
+          CliConfigMode::Get { key } => ConfigMode::Get { key },
+          CliConfigMode::Set { key, value } => ConfigMode::Set { key, value },
+          CliConfigMode::Path => ConfigMode::Path,
+        },
+      },
+      CliCommands::Hook(cmd) => Commands::Hook {
+        mode: match cmd.mode {
+          CliHookMode::Add { event, command } => HookMode::Add {
+            event: match event {
+              CliHookEvent::Apply => HookEvent::Apply,
+              CliHookEvent::Sync => HookEvent::Sync,
+            },
+            command,
+          },
+          CliHookMode::Remove { number } => HookMode::Remove { number },
+          CliHookMode::List => HookMode::List,
+          CliHookMode::Approve { force } => HookMode::Approve { force },
         },
       },
     }
@@ -214,7 +313,11 @@ impl From<CliInfoMode> for InfoMode {
 impl From<CliGitMode> for GitMode {
   fn from(value: CliGitMode) -> Self {
     match value {
-      CliGitMode::Status => GitMode::Status,
+      CliGitMode::Status { args } if args.is_empty() => GitMode::Status,
+      CliGitMode::Status { args } => {
+        GitMode::Run(std::iter::once("status".to_string()).chain(args).collect())
+      }
+      CliGitMode::Run(args) => GitMode::Run(args),
     }
   }
 }

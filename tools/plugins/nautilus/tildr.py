@@ -37,10 +37,16 @@ HOME = os.path.expanduser("~")
 TILDR_PATH = "tildr"
 
 
+def get_path(f):
+    return urllib.parse.unquote(f.get_uri().replace("file://", "")).rstrip("/")
+
+
+def is_in_home(f):
+    return get_path(f).startswith(HOME + "/")
+
+
 def get_rel(f):
-    uri = f.get_uri()
-    path = urllib.parse.unquote(uri.replace("file://", "")).rstrip("/")
-    return path.replace(HOME + "/", "")
+    return get_path(f).removeprefix(HOME + "/")
 
 
 class TildrMenuProvider(GObject.GObject, Nautilus.MenuProvider):
@@ -50,7 +56,7 @@ class TildrMenuProvider(GObject.GObject, Nautilus.MenuProvider):
 
     def get_file_items(self, files):
         # type 1 = file or symlink, type 2 = folder
-        targets = [f for f in files if f.get_file_type() == 1]
+        targets = [f for f in files if f.get_file_type() == 1 and is_in_home(f)]
         if not targets:
             return []
 

@@ -1,4 +1,4 @@
-use crate::commands::CliCommands;
+use crate::commands::{CliCommands, complete};
 use clap::Parser;
 use tildr_domain::Commands;
 
@@ -25,5 +25,12 @@ pub struct Cli {
 }
 
 pub fn parse() -> Commands {
+  let mut arguments = std::env::args_os().skip(1).peekable();
+  if arguments
+    .peek()
+    .is_some_and(|argument| argument == complete::NAME)
+  {
+    return complete::Command::parse_from(arguments).into();
+  }
   Cli::parse().command.into()
 }

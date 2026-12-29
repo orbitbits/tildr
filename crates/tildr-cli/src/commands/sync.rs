@@ -20,4 +20,8 @@ pub struct Command {
   /// Use a force-with-lease push when pushing changes
   #[arg(short, long)]
   pub force: bool,
+
+  /// Do not run the hooks of the repository
+  #[arg(long)]
+  pub no_hooks: bool,
 }

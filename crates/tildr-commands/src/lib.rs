@@ -1,21 +1,30 @@
 mod add;
+mod adopt;
 mod apply;
 mod backup;
+mod backup_restore;
 mod cat;
 mod clean;
+mod complete;
+mod config;
 mod del;
+mod diff;
 pub mod doctor;
 mod edit;
 mod exclude;
 mod git;
 mod group;
+mod hook;
 mod import;
 mod info;
 mod init;
 mod list;
+mod log;
 mod mv;
 mod open;
 mod profile;
+mod profile_match;
+mod prune;
 mod repo;
 mod restore;
 mod secret;
@@ -25,12 +34,14 @@ pub mod stats;
 mod status;
 mod suggest;
 pub mod sync;
+mod undo;
 mod unlink;
 mod utils;
+mod why;
 
 use anyhow::Result;
 use tildr_core::context::Context;
-use tildr_domain::Commands;
+use tildr_domain::{BackupMode, Commands};
 
 pub fn dispatch(cmd: Commands) -> Result<()> {
   match &cmd {
@@ -62,6 +73,13 @@ pub fn dispatch(cmd: Commands) -> Result<()> {
       dry_run: *dry_run,
     }),
 
+    Commands::Config { mode } => config::run(mode),
+
+    Commands::Complete { kind, word } => {
+      complete::run(*kind, word);
+      Ok(())
+    }
+
     _ => {
       let ctx = Context::load()?;
       dispatch_with_ctx(&cmd, &ctx)
@@ -74,6 +92,7 @@ fn dispatch_with_ctx(cmd: &Commands, ctx: &Context) -> Result<()> {
     Commands::Init { .. } => unreachable!(),
     Commands::Completions { .. } => unreachable!(),
     Commands::Import { .. } => unreachable!(),
+    Commands::Config { .. } | Commands::Complete { .. } => unreachable!(),
 
     Commands::Add {
       paths,
@@ -82,6 +101,8 @@ fn dispatch_with_ctx(cmd: &Commands, ctx: &Context) -> Result<()> {
       dry_run,
       quiet,
       nolink,
+      secret,
+      allow_secrets,
     } => add::run(
       ctx,
       add::AddArgs {
@@ -91,6 +112,8 @@ fn dispatch_with_ctx(cmd: &Commands, ctx: &Context) -> Result<()> {
         dry_run: *dry_run,
         quiet: *quiet,
         nolink: *nolink,
+        secret: *secret,
+        allow_secrets: *allow_secrets,
       },
     ),
 
@@ -139,6 +162,7 @@ fn dispatch_with_ctx(cmd: &Commands, ctx: &Context) -> Result<()> {
       export,
       import,
       less,
+      json,
       profile,
     } => list::run(
       ctx,
@@ -149,6 +173,7 @@ fn dispatch_with_ctx(cmd: &Commands, ctx: &Context) -> Result<()> {
         export: export.clone(),
         import: import.clone(),
         less: *less,
+        json: *json,
         profile: profile.clone(),
       },
     ),
@@ -159,6 +184,8 @@ fn dispatch_with_ctx(cmd: &Commands, ctx: &Context) -> Result<()> {
       force,
       verbose,
       quiet,
+      json,
+      no_hooks,
     } => apply::run(
       ctx,
       apply::ApplyArgs {
@@ -167,6 +194,8 @@ fn dispatch_with_ctx(cmd: &Commands, ctx: &Context) -> Result<()> {
         force: *force,
         verbose: *verbose,
         quiet: *quiet,
+        json: *json,
+        no_hooks: *no_hooks,
       },
     ),
 
@@ -210,7 +239,7 @@ fn dispatch_with_ctx(cmd: &Commands, ctx: &Context) -> Result<()> {
       },
     ),
 
-    Commands::Doctor => doctor::run(ctx),
+    Commands::Doctor { fix, json } => doctor::run(ctx, *fix, *json),
 
     Commands::Edit { target, profile } => edit::run(
       ctx,
@@ -245,12 +274,14 @@ fn dispatch_with_ctx(cmd: &Commands, ctx: &Context) -> Result<()> {
       dry_run,
       quiet,
       force,
+      no_hooks,
     } => sync::run(
       ctx,
       sync::SyncArgs {
         dry_run: *dry_run,
         quiet: *quiet,
         force: *force,
+        no_hooks: *no_hooks,
       },
     ),
     Commands::Mv {
@@ -270,9 +301,15 @@ fn dispatch_with_ctx(cmd: &Commands, ctx: &Context) -> Result<()> {
     Commands::Secret { mode } => secret::run(ctx, mode.clone()),
     Commands::Exclude { mode } => exclude::run(ctx, mode.clone()),
     Commands::Open => open::run(ctx),
-    Commands::Stats => stats::run(ctx),
-    Commands::Backup { output } => backup::run(ctx, output),
-    Commands::Suggest => suggest::run(ctx),
+    Commands::Stats { json } => stats::run(ctx, *json),
+    Commands::Backup { mode } => match mode {
+      BackupMode::Create { output } => backup::run(ctx, output),
+      BackupMode::List => backup_restore::list(ctx),
+      BackupMode::Restore { file, to, force } => {
+        backup_restore::restore(ctx, file.as_deref(), to.as_deref(), *force)
+      }
+    },
+    Commands::Suggest { add } => suggest::run(ctx, *add),
     Commands::Snapshot { output } => snapshot::run(ctx, output),
     Commands::SourcePath { target, profile } => source_path::run(
       ctx,
@@ -283,6 +320,50 @@ fn dispatch_with_ctx(cmd: &Commands, ctx: &Context) -> Result<()> {
     ),
     Commands::Group { mode } => group::run(ctx, mode),
     Commands::Profile { mode } => profile::run(ctx, mode),
+    Commands::Diff {
+      target,
+      profiles,
+      less,
+    } => diff::run(
+      ctx,
+      diff::DiffArgs {
+        target: target.clone(),
+        profiles: profiles.clone(),
+        less: *less,
+      },
+    ),
+    Commands::Adopt {
+      targets,
+      all,
+      dry_run,
+      force,
+    } => adopt::run(
+      ctx,
+      adopt::AdoptArgs {
+        targets: targets.clone(),
+        all: *all,
+        dry_run: *dry_run,
+        force: *force,
+      },
+    ),
+    Commands::Prune { dry_run, deep } => prune::run(ctx, *dry_run, *deep),
+    Commands::Undo { dry_run, force } => undo::run(ctx, *dry_run, *force),
+    Commands::Log {
+      target,
+      limit,
+      patch,
+      less,
+    } => log::run(
+      ctx,
+      log::LogArgs {
+        target: target.clone(),
+        limit: *limit,
+        patch: *patch,
+        less: *less,
+      },
+    ),
+    Commands::Why { target, json } => why::run(ctx, target, *json),
+    Commands::Hook { mode } => hook::run(ctx, mode),
   }
 }
 

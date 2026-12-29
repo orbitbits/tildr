@@ -36,6 +36,7 @@ fn list_args() -> ListArgs {
     import: None,
     less: false,
     profile: None,
+    ..Default::default()
   }
 }
 

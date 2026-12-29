@@ -19,7 +19,7 @@ mod tests {
     time::{SystemTime, UNIX_EPOCH},
   };
   use tildr_core::Config;
-  use tildr_domain::Commands;
+  use tildr_domain::{BackupMode, Commands};
 
   static ENV_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
@@ -39,6 +39,7 @@ mod tests {
       dry_run: false,
       quiet: true,
       force: false,
+      no_hooks: false,
     })?;
 
     assert_eq!(
@@ -69,6 +70,7 @@ mod tests {
       dry_run: false,
       quiet: true,
       force: false,
+      no_hooks: false,
     })?;
 
     assert_eq!(
@@ -97,6 +99,7 @@ mod tests {
       dry_run: false,
       quiet: true,
       force: false,
+      no_hooks: false,
     })?;
 
     assert!(git_stdout(&fixture.repo, ["status", "--porcelain"])?.is_empty());
@@ -131,6 +134,7 @@ mod tests {
       dry_run: false,
       quiet: true,
       force: false,
+      no_hooks: false,
     })?;
 
     assert_eq!(
@@ -163,6 +167,7 @@ mod tests {
       dry_run: false,
       quiet: true,
       force: false,
+      no_hooks: false,
     })?;
 
     assert_eq!(
@@ -188,6 +193,7 @@ mod tests {
       dry_run: true,
       quiet: true,
       force: false,
+      no_hooks: false,
     })?;
 
     assert_eq!(head_ref(&fixture.repo, "HEAD")?, head_before);
@@ -211,6 +217,7 @@ mod tests {
       dry_run: false,
       quiet: true,
       force: false,
+      no_hooks: false,
     })?;
 
     assert_eq!(head_ref(&fixture.repo, "HEAD")?, head_before);
@@ -280,6 +287,7 @@ mod tests {
       dry_run: false,
       quiet: true,
       force: false,
+      no_hooks: false,
     });
 
     assert!(result.is_err());
@@ -302,6 +310,7 @@ mod tests {
       dry_run: false,
       quiet: true,
       force: false,
+      no_hooks: false,
     })
   }
 
@@ -465,7 +474,13 @@ mod tests {
       })
     };
 
-    assert!(dispatch(Commands::Doctor).is_err());
+    assert!(
+      dispatch(Commands::Doctor {
+        fix: false,
+        json: false,
+      })
+      .is_err()
+    );
     assert!(status().is_err());
 
     dispatch(Commands::Apply {
@@ -474,8 +489,13 @@ mod tests {
       force: false,
       verbose: false,
       quiet: true,
+      json: false,
+      no_hooks: false,
     })?;
-    dispatch(Commands::Doctor)?;
+    dispatch(Commands::Doctor {
+      fix: false,
+      json: false,
+    })?;
     status()
   }
 
@@ -487,7 +507,9 @@ mod tests {
     write_config()?;
     let backup = |path: PathBuf| {
       dispatch(Commands::Backup {
-        output: Some(path.display().to_string()),
+        mode: BackupMode::Create {
+          output: Some(path.display().to_string()),
+        },
       })
     };
 
