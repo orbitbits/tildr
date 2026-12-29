@@ -19,6 +19,8 @@ Optional but useful:
 - `gzip` for compressed man pages
 - `python3` when working on the Nautilus plugin
 - Nautilus or Dolphin when testing file-manager integrations
+- `shellcheck` for `make lint-scripts`
+- `docker` or `podman` for `make lint-packages` and `make test-packages` (see [Packages](#8-packages))
 
 Install Rust with:
 
@@ -86,6 +88,14 @@ Useful commands:
 | `make audit`                   | Run `cargo audit` when installed                             |
 | `make deny`                    | Run `cargo deny check` when installed                        |
 | `make machete`                 | Run `cargo machete` when installed                           |
+| `make dist`                    | Build the release binary into `dist/`                        |
+| `make deb`, `make rpm`         | Build the DEB or RPM package from `dist/`                    |
+| `make packages`                | Build the DEB and RPM packages                               |
+| `make lint-packages`           | Lint the packages with lintian and rpmlint, in containers    |
+| `make test-packages`           | Install and test the packages in clean containers            |
+| `make lint-scripts`            | Run shellcheck on the packaging and release scripts          |
+| `make aur`                     | Build the Arch Linux package in `target/aur/`                |
+| `make aur-publish`             | Show the AUR changes, ask, and push them to the AUR          |
 
 When changing CLI behavior, keep these areas aligned:
 
@@ -284,10 +294,12 @@ Files currently present:
 - `tools/installers/macos.sh`
 - `tools/installers/README.md`
 
-Important note from the repository itself:
+Important notes:
 
-- these installer copies are maintained in this repository for development
-- production copies are expected to be published on the OrbitBits website
+- these are the published copies, not development copies
+- the OrbitBits website downloads `linux.sh` and `macos.sh` from the `main` branch at build time and publishes them at `orbitbits.com/tildr/`
+- nothing is copied by hand, and a change on `main` is published without a release
+- the site build fails if an installer is missing or empty, or if a `.sh` file has a syntax error
 
 ### Linux installer
 
@@ -318,7 +330,40 @@ If you rename binaries, move man pages, add new man pages, or change plugin loca
 
 ---
 
-## 8. Plugins
+## 8. Packages
+
+The Debian, RPM and AUR packages are built from `packaging/` in this repository. They replace the former `tildr-deb`, `tildr-rpm` and `tildr-aur` repositories. Each package carries the release binary from `dist/`, so nothing is compiled again.
+
+Files:
+
+- `packaging/build.sh`: builds the DEB or RPM package (`build.sh deb` or `build.sh rpm`)
+- `packaging/check.sh`: lints the packages and tests them in clean containers
+- `packaging/smoke.sh`: checks an installed package, as root, inside a disposable container
+- `packaging/aur.sh`: prepares and publishes the AUR package `tildr-bin`
+- `packaging/deb/`, `packaging/rpm/`, `packaging/aur/`: control, spec, rpmlint and PKGBUILD templates
+
+Local flow:
+
+1. `make dist` builds `dist/tildr-<VERSION>-linux-x86_64`.
+2. `make deb`, `make rpm` or `make packages` builds the packages in `dist/`. `make deb` and `make rpm` run `make dist` first.
+3. `make lint-packages` and `make test-packages` check the packages with docker or podman. The tests install each package in Debian 12 and 13, Ubuntu 22.04 and 24.04, and Fedora, then remove it.
+
+`make deb` and `make rpm` use dpkg-deb or rpmbuild when installed. Otherwise they build in a container.
+
+Variables:
+
+- `TILDR_PKGREL`: package revision, default `1`
+- `TILDR_CONTAINER`: container program, default `docker`, then `podman`
+
+### AUR
+
+`make aur` runs after the GitHub release of the version exists. It downloads the binary and the source archive of the release, writes `PKGBUILD` and `.SRCINFO` to `target/aur/`, and builds the package with `makepkg`. Run it on Arch Linux, not as root.
+
+`make aur-publish` shows the changes to the AUR repository, asks for confirmation, and pushes them. Nothing is pushed without that confirmation.
+
+---
+
+## 9. Plugins
 
 File-manager plugins live in `tools/plugins/`.
 
@@ -362,7 +407,7 @@ The plugin behavior is documented publicly, so related documentation should also
 
 ---
 
-## 9. Release Notes
+## 10. Release Notes
 
 Release automation is defined in:
 
@@ -373,10 +418,16 @@ Current workflow responsibilities include:
 - running tests
 - generating `docs/man/dist` with the pinned Pandoc version
 - generating and committing `CHANGELOG.md` with `git-cliff`
-- building Linux and macOS binaries
+- building the Linux binary on `ubuntu-22.04`, so it runs on systems with an older glibc (2.35)
+- building and installing the DEB, and building the RPM
+- building macOS binaries
 - generating checksums for all binary artifacts
 - signing release artifacts
 - publishing GitHub Releases after every platform build is ready
+- sending the DEB and RPM to `orbitbits/packaging` (needs the secret `ORBITBITS_PACKAGING_TOKEN`)
+- asking `orbitbits.com` to rebuild (needs the secret `ORBITBITS_SITE_TOKEN`)
+
+The DEB and RPM are not GitHub release assets. The AUR package is not part of the workflow: run `make aur` and `make aur-publish` by hand after the release.
 
 The release workflow prepares one release commit before tagging. That commit contains the generated changelog and man pages, so GitHub's automatic source archives include those files. The expected release assets are:
 
@@ -392,7 +443,7 @@ If you change release artifact names, supported targets, or documentation packag
 
 ---
 
-## 10. Project Layout
+## 11. Project Layout
 
 High-level structure:
 
@@ -403,6 +454,7 @@ tildr/
 │   ├── man/            # Man-page Markdown sources + dist output
 │   └── site/           # Long-form Markdown documentation
 ├── hooks/              # Git hooks used by contributors
+├── packaging/          # DEB, RPM and AUR packaging scripts and templates
 ├── tools/
 │   ├── installers/     # Linux/macOS installer scripts
 │   └── plugins/        # File-manager integrations

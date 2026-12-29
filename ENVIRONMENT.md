@@ -79,3 +79,15 @@ The release workflow uses GitHub Actions secrets to sign release artifacts:
 These are not required for local development.
 
 GitHub Actions also provides `GITHUB_TOKEN` automatically for release creation and changelog operations.
+
+## Packaging Variables
+
+The scripts in `packaging/` read these variables. The program does not.
+
+### `TILDR_PKGREL`
+
+Package revision of the DEB, RPM and AUR packages. Default: `1`.
+
+### `TILDR_CONTAINER`
+
+Container program used by the packaging scripts. `make deb` and `make rpm` use it only when `dpkg-deb` or `rpmbuild` is missing; `make lint-packages` and `make test-packages` always need it. Default: `docker`, then `podman`.
