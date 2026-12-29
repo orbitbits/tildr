@@ -17,6 +17,7 @@ docs/*
 .claude/
 !/docs/man
 !/docs/site
+!/docs/man/dist/
 .envrc
 opencode.json
 ANNOTATIONS.txt
