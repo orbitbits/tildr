@@ -90,11 +90,12 @@ Useful commands:
 | `make machete`                 | Run `cargo machete` when installed                           |
 | `make dist`                    | Build the release binary into `dist/`                        |
 | `make deb`, `make rpm`         | Build the DEB or RPM package from `dist/`                    |
-| `make packages`                | Build the DEB and RPM packages                               |
-| `make lint-packages`           | Lint the packages with lintian and rpmlint, in containers    |
+| `make arch`                    | Build the Arch Linux package (`tildr`) in `dist/`            |
+| `make packages`                | Build the DEB, RPM and Arch packages                         |
+| `make lint-packages`           | Lint the packages with lintian, rpmlint and namcap, in containers |
 | `make test-packages`           | Install and test the packages in clean containers            |
 | `make lint-scripts`            | Run shellcheck on the packaging and release scripts          |
-| `make aur`                     | Build the Arch Linux package in `target/aur/`                |
+| `make aur`                     | Build the AUR package (`tildr-bin`) in `target/aur/`         |
 | `make aur-publish`             | Show the AUR changes, ask, and push them to the AUR          |
 
 When changing CLI behavior, keep these areas aligned:
@@ -332,23 +333,23 @@ If you rename binaries, move man pages, add new man pages, or change plugin loca
 
 ## 8. Packages
 
-The Debian, RPM and AUR packages are built from `packaging/` in this repository. They replace the former `tildr-deb`, `tildr-rpm` and `tildr-aur` repositories. Each package carries the release binary from `dist/`, so nothing is compiled again.
+The Debian, RPM and Arch Linux packages are built from `packaging/` in this repository. The DEB and RPM packages replace the former `tildr-deb` and `tildr-rpm` repositories. Each package carries the release binary from `dist/`, so nothing is compiled again.
 
 Files:
 
-- `packaging/build.sh`: builds the DEB or RPM package (`build.sh deb` or `build.sh rpm`)
-- `packaging/check.sh`: lints the packages and tests them in clean containers
+- `packaging/build.sh`: builds the DEB, RPM or Arch package (`build.sh deb`, `build.sh rpm` or `build.sh arch`)
+- `packaging/check.sh`: lints the packages (lintian, rpmlint or namcap) and tests them in clean containers
 - `packaging/smoke.sh`: checks an installed package, as root, inside a disposable container
 - `packaging/aur.sh`: prepares and publishes the AUR package `tildr-bin`
-- `packaging/deb/`, `packaging/rpm/`, `packaging/aur/`: control, spec, rpmlint and PKGBUILD templates
+- `packaging/deb/`, `packaging/rpm/`, `packaging/arch/`, `packaging/aur/`: control, spec, PKGBUILD and AUR templates
 
 Local flow:
 
 1. `make dist` builds `dist/tildr-<VERSION>-linux-x86_64`.
-2. `make deb`, `make rpm` or `make packages` builds the packages in `dist/`. `make deb` and `make rpm` run `make dist` first.
-3. `make lint-packages` and `make test-packages` check the packages with docker or podman. The tests install each package in Debian 12 and 13, Ubuntu 22.04 and 24.04, and Fedora, then remove it.
+2. `make deb`, `make rpm`, `make arch` or `make packages` builds the packages in `dist/`. Each one runs `make dist` first.
+3. `make lint-packages` and `make test-packages` check the packages with docker or podman. The tests install each DEB and RPM package in Debian 12 and 13, Ubuntu 22.04 and 24.04, and Fedora, install the Arch package in an Arch Linux container, then remove it.
 
-`make deb` and `make rpm` use dpkg-deb or rpmbuild when installed. Otherwise they build in a container.
+`make deb`, `make rpm` and `make arch` use dpkg-deb, rpmbuild or makepkg when installed. Otherwise they build in a container.
 
 Variables:
 
@@ -356,6 +357,8 @@ Variables:
 - `TILDR_CONTAINER`: container program, default `docker`, then `podman`
 
 ### AUR
+
+The AUR package `tildr-bin` is separate from the Arch Linux package `tildr` built by `make arch`. The two conflict, so only one of them can be installed.
 
 `make aur` runs after the GitHub release of the version exists. It downloads the binary and the source archive of the release, writes `PKGBUILD` and `.SRCINFO` to `target/aur/`, and builds the package with `makepkg`. Run it on Arch Linux, not as root.
 
@@ -419,15 +422,15 @@ Current workflow responsibilities include:
 - generating `docs/man/dist` with the pinned Pandoc version
 - generating and committing `CHANGELOG.md` with `git-cliff`
 - building the Linux binary on `ubuntu-22.04`, so it runs on systems with an older glibc (2.35)
-- building and installing the DEB, and building the RPM
+- building and installing the DEB, building the RPM, and building the Arch package and installing it in a container
 - building macOS binaries
 - generating checksums for all binary artifacts
 - signing release artifacts
 - publishing GitHub Releases after every platform build is ready
-- sending the DEB and RPM to `orbitbits/packaging` (needs the secret `ORBITBITS_PACKAGING_TOKEN`)
+- sending the DEB, RPM and Arch packages to `orbitbits/packaging` (needs the secret `ORBITBITS_PACKAGING_TOKEN`)
 - asking `orbitbits.com` to rebuild (needs the secret `ORBITBITS_SITE_TOKEN`)
 
-The DEB and RPM are not GitHub release assets. The AUR package is not part of the workflow: run `make aur` and `make aur-publish` by hand after the release.
+The DEB, RPM and Arch packages are not GitHub release assets. The AUR package is not part of the workflow: run `make aur` and `make aur-publish` by hand after the release.
 
 The release workflow prepares one release commit before tagging. That commit contains the generated changelog and man pages, so GitHub's automatic source archives include those files. The expected release assets are:
 
@@ -454,7 +457,7 @@ tildr/
 │   ├── man/            # Man-page Markdown sources + dist output
 │   └── site/           # Long-form Markdown documentation
 ├── hooks/              # Git hooks used by contributors
-├── packaging/          # DEB, RPM and AUR packaging scripts and templates
+├── packaging/          # DEB, RPM, Arch and AUR packaging scripts and templates
 ├── tools/
 │   ├── installers/     # Linux/macOS installer scripts
 │   └── plugins/        # File-manager integrations

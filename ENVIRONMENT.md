@@ -86,8 +86,8 @@ The scripts in `packaging/` read these variables. The program does not.
 
 ### `TILDR_PKGREL`
 
-Package revision of the DEB, RPM and AUR packages. Default: `1`.
+Package revision of the DEB, RPM, Arch Linux and AUR packages. Default: `1`.
 
 ### `TILDR_CONTAINER`
 
-Container program used by the packaging scripts. `make deb` and `make rpm` use it only when `dpkg-deb` or `rpmbuild` is missing; `make lint-packages` and `make test-packages` always need it. Default: `docker`, then `podman`.
+Container program used by the packaging scripts. `make deb`, `make rpm` and `make arch` use it only when `dpkg-deb`, `rpmbuild` or `makepkg` is missing; `make lint-packages` and `make test-packages` always need it. Default: `docker`, then `podman`.
