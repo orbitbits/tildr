@@ -8,6 +8,15 @@ The format is based on Conventional Commits.
 
 ### Bug Fixes
 
+- installers: fix(installers): verify the checksum and set file permissions ([49f27a1](https://github.com/orbitbits/tildr/commit/49f27a13de6220e3ca64ab1d849b17ea985d7a21))
+  The checksum was searched by the name of the temporary file, so it was
+  never found and the check was skipped. Search by the release asset and
+  stop when the binary cannot be verified.
+  Files from mktemp also kept a private mode after the installation. Set
+  the mode of each file, including the executable bit that KDE requires on
+  service menus in HOME. Install the Nautilus plugin only when Nautilus is
+  present, and install the plugins man page.
+
 - ci: fix(ci): track man pages and match the CI pandoc version ([5536f35](https://github.com/orbitbits/tildr/commit/5536f3525d0fd2439e2ad7d03bc0965a43a78a55))
   The dist/ ignore rule also covered docs/man/dist, so the release job could
   not add the generated man pages. Generate them with pandoc 3.6.1, the
@@ -33,6 +42,18 @@ The format is based on Conventional Commits.
   Return safe unknown metadata when the crate is built outside the workspace root so crates.io package verification does not depend on repository-only files.
 
 ### Features
+
+- feat: add diff, undo, adopt, hooks and more for 0.4.0 ([719e101](https://github.com/orbitbits/tildr/commit/719e101ea6a51df6a23bcac8e191b066f0839a93))
+  New commands: diff, adopt, prune, undo, log, why, config and hook.
+  - profile match chooses the profile by host, system or environment
+  - add detects secrets and refuses them without a terminal, unless
+  --secret or --allow-secrets is given
+  - secret status, backup list and restore, doctor --fix, suggest --add
+  - git runs any Git command, and more commands print JSON
+  - shell completion offers files, profiles and groups
+  Also ignore the repository variables that Git sets for its hooks, name
+  the path that is outside HOME, suggest adopt in status, and show the
+  Nautilus menu only inside HOME.
 
 - packaging: feat(packaging): build an Arch Linux package ([a15d864](https://github.com/orbitbits/tildr/commit/a15d86493a40f350a953f7b29d2ae1eec1637691))
   The package carries the release binary, like the DEB and the RPM, and is
