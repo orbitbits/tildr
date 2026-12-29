@@ -1,0 +1,15 @@
+Package: tildr
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: William Canin <hello.williamcanin@gmail.com>
+Installed-Size: @INSTALLED_SIZE@
+Depends: libc6 (>= @GLIBC@), libgcc-s1, git, less
+Suggests: python3-nautilus, dolphin
+Homepage: https://orbitbits.com/tildr
+Description: declarative manager for your HOME directory
+ Tildr manages and reproduces the HOME directory with symlinks and Git, on one
+ or more machines, with profiles for what changes between them.
+ .
+ It includes plugins for the Nautilus and Dolphin file managers.

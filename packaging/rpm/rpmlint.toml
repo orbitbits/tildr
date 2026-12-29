@@ -1,0 +1,6 @@
+Filters = [
+  # The binary is built from source by the release workflow, not by rpmbuild.
+  "no-signature",
+  # Nautilus loads its extensions; they are not run as programs.
+  "non-executable-script .*/nautilus-python/extensions/tildr.py",
+]

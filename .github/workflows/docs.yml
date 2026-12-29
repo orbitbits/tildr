@@ -1,20 +1,22 @@
 name: Update Site Documentation
 
-# The documentation in docs/site/<version>/ is published by orbitbits.com, which
-# downloads it at build time. This asks the site to rebuild after it changes.
+# orbitbits.com downloads the documentation (docs/site/<version>/) and the installers
+# at build time. This asks the site to rebuild after they change on main and, called
+# by release.yml, after a release: the site shows a version only when its tag exists.
 
 on:
   push:
     branches: [main]
     paths:
       - 'docs/site/**'
+      - 'tools/installers/*.sh'
+  workflow_call:
+    secrets:
+      ORBITBITS_SITE_TOKEN:
+        required: false
   workflow_dispatch:
 
 permissions: {}
-
-concurrency:
-  group: site-docs
-  cancel-in-progress: true
 
 jobs:
   notify-site:
@@ -33,7 +35,9 @@ jobs:
           fi
           GH_TOKEN="$(printf '%s' "$ORBITBITS_SITE_TOKEN" | tr -d '\r\n')"
           export GH_TOKEN
+          # Only a warning: orbitbits/packaging refuses a release run with a failed job.
           gh api repos/orbitbits/site/dispatches \
             -f event_type=docs-updated \
             -f 'client_payload[source_repository]'="$SOURCE_REPOSITORY" \
-            -f 'client_payload[sha]'="$SOURCE_SHA"
+            -f 'client_payload[sha]'="$SOURCE_SHA" ||
+            echo "::warning::orbitbits/site was not notified; run this workflow again."

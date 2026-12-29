@@ -132,11 +132,13 @@ jobs:
           git push origin HEAD:"$BRANCH"
           echo "release_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+  # ubuntu-22.04 and not ubuntu-latest: a binary only runs on systems with the same
+  # glibc or a newer one.
   build-linux:
     name: Build Linux
     needs: prepare
     if: needs.prepare.outputs.release_sha != ''
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout release commit
@@ -156,7 +158,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          key: ubuntu-22.04-cargo-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Test Linux
         run: cargo test --target x86_64-unknown-linux-gnu --locked
@@ -175,6 +177,57 @@ jobs:
         with:
           name: release-linux
           path: dist/*
+          if-no-files-found: error
+
+  package-linux:
+    name: Build DEB and RPM
+    needs:
+      - prepare
+      - build-linux
+    if: needs.prepare.outputs.release_sha != ''
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.release_sha }}
+          persist-credentials: false
+
+      - name: Download Linux binary
+        uses: actions/download-artifact@v8
+        with:
+          name: release-linux
+          path: dist
+
+      - name: Build DEB and RPM
+        run: |
+          chmod +x dist/tildr-*
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y rpm
+          packaging/build.sh deb
+          packaging/build.sh rpm
+
+      - name: Install and run the DEB
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          sudo apt-get -qq install -y --no-install-recommends ./dist/*.deb
+          sudo sh packaging/smoke.sh "$VERSION"
+
+      # orbitbits/packaging downloads the next two by name.
+      - name: Upload DEB
+        uses: actions/upload-artifact@v7
+        with:
+          name: tildr-deb
+          path: dist/*.deb
+          if-no-files-found: error
+
+      - name: Upload RPM
+        uses: actions/upload-artifact@v7
+        with:
+          name: tildr-rpm
+          path: dist/*.rpm
           if-no-files-found: error
 
   build-macos:
@@ -234,7 +287,7 @@ jobs:
     name: Publish release
     needs:
       - prepare
-      - build-linux
+      - package-linux
       - build-macos
     if: needs.prepare.outputs.release_sha != ''
     runs-on: ubuntu-latest
@@ -307,3 +360,39 @@ jobs:
             dist/tildr-${{ needs.prepare.outputs.version }}-macos-x86_64
             dist/SHA256SUMS
             dist/SHA256SUMS.sig
+
+  # orbitbits/packaging refuses a run with failed jobs and downloads the artifacts
+  # tildr-deb and tildr-rpm from it, so only notify-site, which never fails, runs after it.
+  publish-packages:
+    name: Publish DEB and RPM
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions: {}
+
+    steps:
+      - name: Ask orbitbits/packaging to publish
+        env:
+          ORBITBITS_PACKAGING_TOKEN: ${{ secrets.ORBITBITS_PACKAGING_TOKEN }}
+        run: |
+          GH_TOKEN=$(printf '%s' "$ORBITBITS_PACKAGING_TOKEN" | tr -d '\r\n')
+          export GH_TOKEN
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::ORBITBITS_PACKAGING_TOKEN is not set; the packages were not published. Set it and run this job again."
+            exit 0
+          fi
+          for format in deb rpm; do
+            gh api repos/orbitbits/packaging/dispatches \
+              -f event_type=publish-package \
+              -f "client_payload[package_type]=$format" \
+              -f "client_payload[source_repository]=$GITHUB_REPOSITORY" \
+              -f "client_payload[run_id]=$GITHUB_RUN_ID" \
+              -f "client_payload[artifact_pattern]=tildr-$format"
+          done
+
+  notify-site:
+    name: Update orbitbits.com
+    needs: publish-packages
+    permissions: {}
+    uses: ./.github/workflows/docs.yml
+    secrets:
+      ORBITBITS_SITE_TOKEN: ${{ secrets.ORBITBITS_SITE_TOKEN }}

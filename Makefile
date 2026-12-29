@@ -7,6 +7,7 @@ DOCS_MAN_DIR := docs/man/dist
 DOCS_VERSION_SCRIPT := tools/scripts/sync-docs-version.sh
 BRANCH := $(shell git branch --show-current)
 REMOTES := $(shell git remote)
+VERSION := $(shell tools/scripts/version.sh)
 MD_FILES := $(wildcard $(DOCS_MD_DIR)/tildr*.md)
 
 # Convert md → .1
@@ -14,7 +15,8 @@ MAN_FILES := $(patsubst $(DOCS_MD_DIR)/%.md,$(DOCS_MAN_DIR)/%.1,$(MD_FILES))
 
 # ----- Targets -----
 
-.PHONY: all build check release macos fmt fmt-check clippy test tests audit deny machete docs-version docs-version-check man man-gz clean push push-lease
+.PHONY: all build check release macos fmt fmt-check clippy test tests audit deny machete docs-version docs-version-check man man-gz \
+	dist deb rpm packages lint-packages test-packages lint-scripts aur aur-publish clean push push-lease
 
 # ----- Default -----
 all: build
@@ -77,9 +79,39 @@ $(DOCS_MAN_DIR)/%.1: $(DOCS_MD_DIR)/%.md
 man-gz: man
 	gzip -f $(DOCS_MAN_DIR)/tildr*.1
 
+# ----- Packages (Linux) -----
+# deb and rpm carry the binary of dist/; see packaging/build.sh.
+dist:
+	cargo build --release --target x86_64-unknown-linux-gnu --locked
+	install -Dm755 target/x86_64-unknown-linux-gnu/release/tildr dist/tildr-$(VERSION)-linux-x86_64
+
+deb rpm: dist
+	packaging/build.sh $@
+
+packages: deb rpm
+
+lint-packages:
+	packaging/check.sh lint deb
+	packaging/check.sh lint rpm
+
+test-packages:
+	packaging/check.sh test deb
+	packaging/check.sh test rpm
+
+lint-scripts:
+	shellcheck packaging/*.sh tools/scripts/*.sh
+
+# After the GitHub release exists. aur-publish asks before pushing.
+aur:
+	packaging/aur.sh build
+
+aur-publish:
+	packaging/aur.sh publish
+
 # ----- Clean -----
 clean:
 	cargo clean
+	rm -rf dist
 	rm -f $(DOCS_MAN_DIR)/*.1
 
 # ----- DEVELOPMENT (Push) -----

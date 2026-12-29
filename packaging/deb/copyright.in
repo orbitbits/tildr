@@ -1,0 +1,10 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: tildr
+Upstream-Contact: William Canin <hello.williamcanin@gmail.com>
+Source: https://github.com/orbitbits/tildr
+
+Files: *
+Copyright: 2026 OrbitBits
+License: AGPL-3.0-only
+
+License: AGPL-3.0-only
